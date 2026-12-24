@@ -1,4 +1,4 @@
-import { button, modal, note, options, report } from './ui.js'
+import { button, described, modal, note, options, report } from './ui.js'
 import { convertLibrary, encrypted, saveSettings, setting, status, verifyKey, suspend } from './library-db.js'
 import { askKey, newSalt } from './vault.js'
 
@@ -91,7 +91,8 @@ export function protection(m) {
   m.body.append(note('Encryption protects saved content while locked. Record IDs, sizes, ordering and dates '+
     'remain visible. It cannot protect an unlocked session from malicious code.'))
   if (encrypted()) {
-    m.body.append(button('Lock now',lock,'wide','Lock'),
+    m.body.append(described(button('Lock now',lock,'wide','Lock'),
+      'Requires your password to resume in this window. Other windows stay as they are.'),
       options('Lock after inactivity',[1,5,15,30,60].map(n => [n+' min',n]),setting('lockAfter',15),
         value => saveSettings({lockAfter:Number(value)}).then(touch).catch(report)))
   }

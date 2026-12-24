@@ -30,6 +30,14 @@ export function el(tag, className = '', ...children) {
 export const row = (...children) => el('div', 'row', ...children)
 export const strip = (...children) => el('div', 'strip', ...children)
 export const note = message => el('p', 'note', message)
+let descriptionId=0
+export function described(control, text) {
+  const help=note(text)
+  help.id='control-help-'+(++descriptionId)
+  control.setAttribute('aria-describedby',help.id)
+  return el('div','stack',control,help)
+}
+
 export const selected = (node, active) => {
   node.setAttribute('aria-pressed', String(active))
   return node

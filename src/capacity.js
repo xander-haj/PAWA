@@ -54,10 +54,12 @@ export function controls(refresh) {
       'Above the new limit. Existing data stays, further growth is blocked.' : 'Storage controls saved.'
     window.dispatchEvent(new Event('capacitysaved'))
   })
-  return el('div','stack',el('h3','','Storage controls'),toggle('Enable storage limit',draft.enabled,v => {
-    draft.enabled=v
-    group.hidden=!v
-  }),group,save,result)
+  return el('div','stack',el('h3','','Storage controls'),
+    note('This limit stops your library from growing beyond the size you choose. Your browser’s quota stays the same.'),
+    toggle('Enable storage limit',draft.enabled,v => {
+      draft.enabled=v
+      group.hidden=!v
+    }),group,save,result)
 }
 
 let dismissed=0, blocked=false

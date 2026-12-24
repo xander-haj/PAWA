@@ -1,4 +1,4 @@
-import { page, toggle, action, button, busy, color, confirmAction, el, input, modal, note, pickFiles, report, row, UserError } from './ui.js'
+import { page, described, toggle, action, button, busy, color, confirmAction, el, input, modal, note, pickFiles, report, row, UserError } from './ui.js'
 import { addColor, readSets, writeSets, validateSets, clearRecent } from './text-palette.js'
 import { importFont, forgetFont, thumbnail, fontCacheBytes, clearFontCache } from './media.js'
 import { projectPage, trashBytes, encrypted, fontDirectory, stickerDirectory } from './library-db.js'
@@ -144,10 +144,14 @@ export async function storage(editing=false) {
   m.body.append(el('h3','','All Data'),
     toggle('Encrypt backup files',locked,value => { locked=value }),
     note('Applies to full and project backups. Keep the backup password safe. Separate preferences and image exports are unencrypted.'),
-    note('Includes saved projects, Recently Deleted, collections, stickers, fonts and settings.'),
-    button('Export All Data',() => exportAll(locked),'primary','Download'))
-  if (!editing) m.body.append(button('Import All Data',()=>importAll(),'wide','Files'),
-    el('details','',el('summary','','Already extracted the ZIP?'),button('Import from folder',()=>importAll(true),'wide','Files')))
+    described(button('Export All Data',() => exportAll(locked),'primary','Download'),
+      'Saves a backup of your entire library, including Recently Deleted and settings.'))
+  if (!editing) m.body.append(
+    described(button('Import All Data',()=>importAll(),'wide','Files'),
+      'Replaces your current library and settings with a full backup after you confirm.'),
+    el('details','',el('summary','','Already extracted the ZIP?'),
+      described(button('Import from folder',()=>importAll(true),'wide','Files'),
+        'Select the extracted backup folder to replace your library after confirmation.')))
   else m.body.append(note('Return Home to restore backups. Export includes only saved edits.'))
   window.addEventListener('librarychange',measure)
   m.dialog.addEventListener('close',()=>window.removeEventListener('librarychange',measure),{once:true})
@@ -167,21 +171,29 @@ export async function storage(editing=false) {
       })
     })
   }
-  if (!editing) m.body.append(el('h3','','Projects'),note('Web backups include active editable projects and the imported fonts they use.'),
-    button('Back up all projects',() => busy('Preparing backup…',(signal,seal) => backup(signal,seal,locked)),'wide','Download'),
-    button('Restore projects as copies',() => pickFiles('.freestyle,.locked',false,async ([file]) => {
+  if (!editing) {
+    const saveProjects=() => busy('Preparing backup…',(signal,seal) => backup(signal,seal,locked))
+    const restoreProjects=() => pickFiles('.freestyle,.locked',false,async ([file]) => {
       const count = await busy('Restoring projects…',(signal,seal) => restoreBackup(file,signal,seal))
       await measure()
       notice('Restored projects · '+count.toLocaleString())
-    }),'wide','Files'),el('h3','','Preferences'),button('Export preferences',exportPrefs,'wide','Download'),
-    button('Import preferences',importPrefs,'wide','Files'))
+    })
+    m.body.append(el('h3','','Projects'),
+      described(button('Back up all projects',saveProjects,'wide','Download'),
+        'Saves only active projects and the imported fonts they use.'),
+      described(button('Restore projects as copies',restoreProjects,'wide','Files'),
+        'Adds projects from a project backup and keeps your existing projects.'),
+      el('h3','','Preferences'),button('Export preferences',exportPrefs,'wide','Download'),
+      described(button('Import preferences',importPrefs,'wide','Files'),
+        'Replaces your settings and color palettes after you confirm. Your projects stay unchanged.'))
+  }
   m.body.append(el('h3','','Maintenance'),...maintenance)
   if (!editing) m.body.append(
-    button('Clear temporary cache',() => {
+    described(button('Clear temporary cache',() => {
       clearFontCache()
       cache.textContent = bytes(fontCacheBytes())
       notice('Temporary cache cleared.')
-    },'wide','Delete'))
+    },'wide','Delete'),'Unloads imported fonts from memory. Saved fonts and projects stay in your library.'))
   if (!editing) m.body.append(button('Recently Deleted',async () => {
     const view = await deleted()
     view.dialog.addEventListener('close',() => measureTrash().catch(report),{once:true})
