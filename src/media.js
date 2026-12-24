@@ -1,4 +1,6 @@
-import { sorted } from './preferences.js'
+import { bitmap, checkFont, checkBatch } from './file-checks.js'
+import { fontDirectory } from './library-db.js'
+import { sorted, prefs } from './preferences.js'
 import { budget, id } from './model.js'
 import { add, all, appendPhotos, get } from './storage.js'
 import { copy, encode, long } from './pixels.js'
@@ -7,20 +9,9 @@ import { button, busy, el, modal, note, pickFiles, selected, UserError } from '.
 const formats = 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/heic,image/heif,image/bmp'
 export async function decode(file) {
   if (!file.size || file.size >= 100_000_000) throw new UserError('Select images smaller than 100 MB each.')
-  const head = new Uint8Array(await file.slice(0, 16).arrayBuffer())
-  const tag = String.fromCharCode(...head)
-  const valid = (head[0] === 255 && head[1] === 216 && head[2] === 255) ||
-    tag.startsWith('\x89PNG\r\n\x1a\n') || /^GIF8[79]a|^BM/.test(tag) ||
-    (tag.startsWith('RIFF') && tag.slice(8, 12) === 'WEBP') ||
-    /^ftyp(avif|avis|heic|heix|mif1|hevc|msf1)/.test(tag.slice(4))
-  if (!valid) throw new UserError('Choose a supported photo, such as PNG, JPEG or WebP.')
-  let bitmap
-  try {
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-    return copy(bitmap, Math.min(long(bitmap), 2048))
-  } catch {
-    throw new UserError('The browser couldn’t decode this photo. Try PNG or JPEG.')
-  } finally { bitmap?.close() }
+  const decoded=await bitmap(file)
+  try { return copy(decoded,Math.min(long(decoded),2048)) }
+  finally { decoded.close() }
 }
 
 export function thumbnail(blob, label = '') {
@@ -33,27 +24,39 @@ export function thumbnail(blob, label = '') {
   return image
 }
 export function upload(album, done) {
-  pickFiles(formats, true, files => busy('Adding photos…', async () => {
+  pickFiles(formats, true, files => busy('Adding photos…', async (signal,seal) => {
+    checkBatch(files)
+    let remaining=512*1024*1024
     const batch = []
     for (const file of files) {
+      signal.throwIfAborted()
       const image = await decode(file)
       const thumb = await encode(copy(image, Math.min(384, long(image))))
-      batch.push({ id: id(), blob: await encode(image), thumb })
+      const blob=await encode(image)
+      image.width=image.height=1
+      remaining-=blob.size+thumb.size
+      if (remaining<0) throw new UserError('Add fewer photos at once. The processed batch exceeds 512 MiB.')
+      batch.push({id:id(),blob,thumb})
     }
+    signal.throwIfAborted()
+    seal()
     await done(await appendPhotos(album.id, batch))
   }))
 }
 async function deliver(sources, receive) {
-  return busy('Loading photos…', async () => {
+  return busy('Loading photos…', async signal => {
+    checkBatch(sources)
     let remaining = budget
     const images = []
     for (const source of sources) {
+      signal.throwIfAborted()
       const blob = typeof source === 'string' ? (await get('photos', source)).blob : source
       const image = await decode(blob)
       remaining -= image.width * image.height * 4
       if (remaining < 0) throw new UserError('These photos exceed the project memory limit.')
       images.push(image)
     }
+    signal.throwIfAborted()
     return images
   }).then(receive)
 }
@@ -67,8 +70,11 @@ export function albumGrid(album, multiple, choose) {
       if (!entry.isIntersecting) continue
       const tile = entry.target
       observer.unobserve(tile)
-      get('photos', tile.dataset.key).then(photo => tile.prepend(thumbnail(photo.thumb)))
-        .catch(() => { tile.textContent = 'Unavailable'; tile.disabled = true })
+      queue=queue.then(async () => {
+        if (!tile.isConnected) return
+        const photo=await get('photos',tile.dataset.key)
+        if (tile.isConnected) tile.prepend(thumbnail(photo.thumb))
+      }).catch(() => { tile.textContent = 'Unavailable'; tile.disabled = true })
     }
   })
   for (const [index, key] of album.photos.entries()) {
@@ -161,21 +167,31 @@ export function forgetFont(name) {
 }
 export async function face(record) {
   if (!/^[-a-f0-9]{36}$/.test(record.id)) throw new UserError('Invalid font record.')
+  checkFont(record.bytes)
   const family = 'local-' + record.id
   const font = await new FontFace(family, record.bytes).load()
   return () => {
     if (registered.has(record.title)) forgetFont(record.title)
     document.fonts.add(font)
-    registered.set(record.title, { font, size:record.bytes.byteLength })
+    registered.set(record.title, { font, id:record.id, size:record.bytes.byteLength })
     fonts.set(record.title, '100px "' + family + '"')
   }
 }
-export async function loadFonts() {
-  const records = await all('fonts')
-  for (const title of registered.keys()) if (!records.some(r => r.title === title)) forgetFont(title)
-  for (const record of records) {
-    if (fonts.has(record.title)) continue
-    try { (await face(record))() } catch { console.warn('Could not load a saved font.') }
+export async function loadFonts(doc,signal) {
+  const directory=await fontDirectory()
+  const needed=doc?new Set([prefs.font,prefs.rememberStyle && prefs.lastStyle?.font,
+    ...prefs.styles.map(s => s.style.font),...doc.layers.map(l => l.caption?.font)]):null
+  for (const [title,entry] of registered) {
+    if (directory.get(title)!==entry.id || (needed && !needed.has(title))) forgetFont(title)
+  }
+  for (const [title,id] of directory) {
+    signal?.throwIfAborted()
+    if (fonts.has(title) || (needed && !needed.has(title))) continue
+    const record=await get('fonts',id)
+    if (record?.title!==title) throw new UserError('Font directory changed. Reopen the project.')
+    const register=await face(record)
+    signal?.throwIfAborted()
+    register()
   }
 }
 export function importFont(receive) {
@@ -187,7 +203,8 @@ export function importFont(receive) {
     const record = { id: id(), title: file.name.slice(0, -4), bytes }
     if (!record.title.trim()) throw invalid
     if (fonts.has(record.title)) {
-      const previous = (await all('fonts')).find(item => item.title === record.title)
+      const key=(await fontDirectory()).get(record.title)
+      const previous=key && await get('fonts',key)
       const saved = previous && new Uint8Array(previous.bytes)
       if (saved?.length === bytes.byteLength && new Uint8Array(bytes).every((v, i) => v === saved[i])) {
         return receive(record.title)

@@ -1,10 +1,10 @@
-import { colors, prefs } from './preferences.js'
+import { colors, prefs, hexColor } from './preferences.js'
 import { rgb } from './pixels.js'
 
 const system = matchMedia('(prefers-color-scheme: light)')
 let lastIcon
 function mark() {
-  const color = prefs.match ? prefs.accent : colors.Magenta
+  const color = prefs.match && hexColor(prefs.accent) ? prefs.accent : colors.Magenta
   const mono = prefs.icon === 'Monochrome'
   const outline = prefs.icon === 'Outlined'
   const minimal = prefs.icon === 'Minimalist'
@@ -40,6 +40,7 @@ export function applyAppearance() {
   root.dataset.tiles = prefs.tiles
   root.style.fontSize = { Default:16, Compact:14, Large:18 }[prefs.size] + 'px'
   const variable = (name, value) => root.style.setProperty('--' + name, value)
+  if (!hexColor(prefs.accent) || !hexColor(prefs.workspace)) throw new Error('Invalid appearance')
   variable('brand', prefs.accent)
   variable('accent', prefs.accent)
   variable('on-brand', luminance(rgb(prefs.accent)) > 0.179 ? '#000' : '#fff')

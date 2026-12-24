@@ -1,6 +1,8 @@
 import { action, button, busy, el, report, row, selected } from './ui.js'
 import { selectedLayer, validate } from './model.js'
 import { exportPicture } from './export.js'
+import { lock } from './library-lock.js'
+import { encrypted, setting, remember } from './library-db.js'
 import { publish } from './storage.js'
 import { Renderer } from './render.js'
 import { dock, layers, command } from './layers.js'
@@ -14,6 +16,7 @@ export class Editor {
   panels = []
   family = null
   dirty = false
+  retry = button('Unsaved · Retry save',() => this.save(),'retry-save')
   header = el('header', 'bar')
   desk = el('div', 'desk')
   panel = el('section', 'panel')
@@ -23,22 +26,14 @@ export class Editor {
 
   constructor(root, info, doc, assets, close) {
     Object.assign(this, { root, info, doc, assets, close })
+    this.retry.hidden=true
+    this.retry.setAttribute('aria-live','polite')
     this.renderer = new Renderer(assets)
-    this.alignmentKey = 'freestyle:alignment:' + new URL('.', location.href).pathname
-    try {
-      this.alignmentEnabled = localStorage.getItem(this.alignmentKey) !== 'off'
-    } catch {
-      // A restricted browser can still keep the preference for this editor session.
-      this.alignmentEnabled = true
-    }
+    this.alignmentEnabled = setting('alignment',true)
   }
   setAlignment(enabled) {
     this.alignmentEnabled = enabled
-    try {
-      localStorage.setItem(this.alignmentKey, enabled ? 'on' : 'off')
-    } catch {
-      console.warn('Alignment preference applies to this session only.')
-    }
+    remember('alignment',enabled)
   }
   get tool() { return this.panels.at(-1) }
   get item() { return selectedLayer(this.doc) }
@@ -77,7 +72,10 @@ export class Editor {
           await this.write(this.doc)
           if (version === this.version) this.dirty = false
         }
-      })().finally(() => { this.saving = null })
+      })().finally(() => {
+        this.saving=null
+        this.retry.hidden=!this.dirty
+      })
     }
     return this.saving
   }
@@ -154,6 +152,7 @@ export class Editor {
       this.chrome()
       this.cleanup = gestures(this)
     }
+    this.header.append(this.retry)
     this.preview()
   }
   controls() {
@@ -198,7 +197,7 @@ export class Editor {
     const download = action('Download', () => exportPicture(this))
     download.disabled = !this.doc.layers.length && this.doc.background.kind === 'White'
     const finish = button(this.item ? 'Apply' : 'Finish', () => this.select(null), 'accent')
-    this.header.replaceChildren(home, row(undo, redo, snap, list, download), finish)
+    this.header.replaceChildren(home, row(undo, redo, snap, list, download, encrypted()?action('Lock',lock):null), finish)
     this.panel.replaceChildren(this.list ? layers(this) : dock(this))
   }
 }

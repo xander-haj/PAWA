@@ -70,21 +70,23 @@ export function assetsOf(doc) {
 }
 
 export function validate(doc) {
-  const validRect = (r, w, h) => r.x >= 0 && r.y >= 0 && r.w > 0 && r.h > 0 && r.x + r.w <= w && r.y + r.h <= h
+  const validRect = (r, w, h) => r && [r.x,r.y,r.w,r.h].every(Number.isFinite) &&
+    r.x >= 0 && r.y >= 0 && r.w > 0 && r.h > 0 && r.x + r.w <= w && r.y + r.h <= h
   const invalid = () => { throw new UserError('This project has invalid layer or canvas data.') }
   if (!validSize(doc.w) || !validSize(doc.h) || !Array.isArray(doc.layers)) invalid()
   const base = original(doc)
   if (!validSize(base.w) || !validSize(base.h) || !validRect(frame(doc), base.w, base.h)) invalid()
-  if (new Set(doc.layers.map(l => l.id)).size !== doc.layers.length) invalid()
+  if (doc.trim && (!doc.trim.rect || !Object.values(doc.trim.rect).every(Number.isInteger))) invalid()
+  if (doc.layers.length>2048 || new Set(doc.layers.map(l => l.id)).size !== doc.layers.length) invalid()
   for (const l of doc.layers) {
     if (!(l.extent >= 0.001 && l.extent <= 8192 && l.x >= 0 && l.x <= 1 && l.y >= 0 && l.y <= 1)) invalid()
     if (!Number.isFinite(l.angle) || !(l.opacity >= 0 && l.opacity <= 1)) invalid()
     if (l.crop && !validRect(l.crop, 4096, 4096)) invalid()
-    if (l.caption && (!l.caption.text.trim() || l.caption.text.length > 1024)) invalid()
+    if (l.caption && (typeof l.caption.text!=='string' || !l.caption.text.trim() || l.caption.text.length > 1024)) invalid()
     if (!(l.asset || l.caption || l.shape)) invalid()
   }
   for (const item of [doc, doc.background, ...doc.layers]) {
-    if (!Array.isArray(item.effects)) invalid()
+    if (!Array.isArray(item.effects) || item.effects.length>256) invalid()
     for (const fx of item.effects) {
       if (!(Math.abs(fx.amount) <= 1 && fx.strength >= 0 && fx.strength <= 1)) invalid()
       if (fx.shiftEdge !== undefined && (!Number.isFinite(fx.shiftEdge) || Math.abs(fx.shiftEdge) > 3)) invalid()

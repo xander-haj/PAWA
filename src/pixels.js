@@ -8,6 +8,8 @@ export const read = image => context(image).getImageData(0, 0, image.width, imag
 export const long = image => Math.max(image.width, image.height)
 export const unit = image => Math.min(image.width, image.height)
 export function canvas(w, h) {
+  if (![w,h].every(n => Number.isFinite(n) && n>=0 && n<=16384) ||
+      Math.round(w)*Math.round(h)>32*1024*1024) throw new UserError('This render needs too much memory. Reduce its size.')
   const image = document.createElement('canvas')
   image.width = Math.max(1, Math.round(w))
   image.height = Math.max(1, Math.round(h))

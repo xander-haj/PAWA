@@ -1,3 +1,4 @@
+import { installControl } from './install.js'
 import { toolStrip } from './tool-strip.js'
 import { accentWheel } from './accent-wheel.js'
 import { action, button, color, el, input, page, note, options, range, report, row, selected, toggle } from './ui.js'
@@ -35,7 +36,7 @@ export async function settings(refresh) {
     heading('Library'),link('Projects & Collections','Projects',library),
     link('Recently Deleted','Delete',deleted),link('Color Palettes','Color',palettes),
     link('Imported Fonts','Font',() => manage('fonts')),link('Saved Stickers','Sticker',() => manage('stickers')),
-    heading('Data'),link('Storage & Backup','Files',storage),
+    heading('Data'),installControl(),link('Storage & Backup','Files',() => storage()),
     button('Reset Preferences',() => {
       const confirm = page('Reset preferences?')
       confirm.body.append('This resets preferences, custom canvas presets and text styles. Projects and library assets stay.')

@@ -2,86 +2,60 @@ import { assetsOf, budget, id, validate } from './model.js'
 import { copy, encode } from './pixels.js'
 import { UserError } from './ui.js'
 
-let database
-export function connect() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('freestyle:' + new URL('.', location.href).pathname, 2)
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('numbers', { keyPath: 'id' })
-      if (request.transaction.db.objectStoreNames.contains('projects')) return
-      for (const name of ['projects', 'documents', 'albums', 'photos', 'stickers', 'fonts']) {
-        const store = request.result.createObjectStore(name, { keyPath: 'id' })
-        if (name === 'fonts') store.createIndex('title', 'title', { unique: true })
-      }
+import { all, get, keys, fontDirectory, expired, update } from './library-db.js'
+import { bitmap } from './file-checks.js'
+export { connect, all, get } from './library-db.js'
+
+export function add(name,value) {
+  return update(async tx => {
+    if (name==='fonts' && (await fontDirectory()).has(value.title)) {
+      throw new UserError('This font name is already in use.')
     }
-    request.onerror = () => reject(new UserError('Enable storage for this site to open Freestyle.'))
-    request.onblocked = () => reject(new UserError('Close other Freestyle tabs and reload.'))
-    request.onsuccess = () => {
-      database = request.result
-      database.onversionchange = () => database.close()
-      resolve()
-    }
+    tx.add(name,value)
+  })
+}
+export function appendPhotos(key,batch) {
+  return update(async tx => {
+    const album=await tx.get('albums',key)
+    if (!album) throw new UserError('This collection is unavailable.')
+    for (const photo of batch) tx.add('photos',photo)
+    const next={...album,photos:batch.map(p => p.id).concat(album.photos),cover:batch[0].thumb,
+      created:album.created??album.modified,modified:Date.now()}
+    tx.put('albums',next,album)
+    return next
+  })
+}
+async function previous(tx,info) {
+  const project=await tx.get('projects',info.id)
+  const document=await tx.get('documents',info.id)
+  if (project?.revision!==info.revision || document?.revision!==info.revision) {
+    throw new UserError('This project changed in another tab. Download your work before reloading.')
+  }
+  return {project,document}
+}
+function erase(tx,project,document) {
+  tx.remove('projects',project)
+  tx.remove('documents',document)
+}
+export function publish(info,snapshot) {
+  return update(async tx => {
+    const {project,document}=await previous(tx,info)
+    if (!snapshot) return erase(tx,project,document)
+    const {doc,blobs,thumb}=snapshot
+    const revision=id()
+    tx.put('documents',{id:info.id,version:1,revision,doc:{...doc,selection:null},blobs},document)
+    tx.put('projects',{id:info.id,title:info.title,w:doc.w,h:doc.h,revision,thumb,
+      created:project?.created??project?.modified??Date.now(),modified:Date.now()},project)
+    return revision
   })
 }
 
-// Issue dependent writes inside the request event so the transaction stays active.
-function transaction(names, mode, start) {
-  return new Promise((resolve, reject) => {
-    const tx = database.transaction(names, mode)
-    let result, failure
-    const store = name => tx.objectStore(name)
-    const fail = error => { failure = error; tx.abort() }
-    tx.oncomplete = () => resolve(result)
-    tx.onabort = () => reject(failure || tx.error || new UserError('Storage operation interrupted.'))
-    const watch = (request, next) => {
-      request.onsuccess = () => {
-        try { result = next ? next(request.result) : request.result } catch (error) { fail(error) }
-      }
-    }
-    try { start(store, watch) } catch (error) { fail(error) }
-  })
+// Shared bitmaps count once. Each history entry also owns an independent layer/effect tree.
+const metadataSizes=new WeakMap()
+function metadataSize(doc) {
+  if (!metadataSizes.has(doc)) metadataSizes.set(doc,JSON.stringify(doc).length*2)
+  return metadataSizes.get(doc)
 }
-export const all = name => transaction([name], 'readonly', (store, watch) => watch(store(name).getAll()))
-export const get = (name, key) => transaction([name], 'readonly', (store, watch) => watch(store(name).get(key)))
-export const add = (name, value) => transaction([name], 'readwrite', store => store(name).add(value))
-
-export function appendPhotos(key, batch) {
-  return transaction(['albums', 'photos'], 'readwrite', (store, watch) => {
-    watch(store('albums').get(key), album => {
-      if (!album) throw new UserError('This collection is unavailable.')
-      for (const photo of batch) store('photos').add(photo)
-      album.photos = batch.map(photo => photo.id).concat(album.photos)
-      album.cover = batch[0].thumb
-      album.created ??= album.modified
-      album.modified = Date.now()
-      store('albums').put(album)
-      return album
-    })
-  })
-}
-
-export function publish(info, snapshot) {
-  return transaction(['projects', 'documents'], 'readwrite', (store, watch) => {
-    watch(store('projects').get(info.id), previous => {
-      if (previous?.revision !== info.revision) {
-        throw new UserError('This project changed in another tab. Download your work before reloading.')
-      }
-      if (!snapshot) {
-        store('projects').delete(info.id)
-        store('documents').delete(info.id)
-        return
-      }
-      const { doc, blobs, thumb } = snapshot
-      const revision = id()
-      const { w, h } = doc
-      store('documents').put({ id: info.id, version: 1, revision, doc: { ...doc, selection: null }, blobs })
-      store('projects').put({ id: info.id, title: info.title, w, h, revision,
-        created: previous?.created ?? previous?.modified ?? Date.now(), modified: Date.now(), thumb })
-      return revision
-    })
-  })
-}
-
 export class Assets {
   images = new Map()
   blobs = new Map()
@@ -101,6 +75,7 @@ export class Assets {
     for (const state of states) for (const key of assetsOf(state)) keep.add(key)
     for (const key of this.images.keys()) {
       if (!keep.has(key)) {
+        this.images.get(key)?.close?.()
         this.images.delete(key)
         this.blobs.delete(key)
       }
@@ -108,8 +83,10 @@ export class Assets {
   }
   retain(states) {
     const keep = new Set()
-    let bytes = 0, count = 0
+    let bytes = 0, count = 0, metadata=0
     for (const state of states) {
+      metadata+=metadataSize(state)
+      if (count && metadata>32*1024*1024) break
       const extra = [...assetsOf(state)].filter(key => !keep.has(key))
       for (const key of extra) {
         const img = this.image(key)
@@ -137,7 +114,7 @@ export class Assets {
   }
 }
 
-export async function restore(info) {
+export async function restore(info,signal) {
   const entry = await get('documents', info.id)
   if (entry?.version !== 1 || entry.revision !== info.revision) {
     throw new UserError('This project changed. Reload Projects and try again.')
@@ -145,8 +122,10 @@ export async function restore(info) {
   validate(entry.doc)
   const assets = new Assets()
   let bytes = 0
+  try {
   for (const key of assetsOf(entry.doc)) {
-    const image = await createImageBitmap(entry.blobs.get(key))
+    signal?.throwIfAborted()
+    const image = await bitmap(entry.blobs.get(key),4096,budget-bytes)
     bytes += image.width * image.height * 4
     if (bytes > budget || image.width > 4096 || image.height > 4096) {
       image.close()
@@ -154,7 +133,9 @@ export async function restore(info) {
     }
     assets.put(image, key, entry.blobs.get(key))
   }
+  signal?.throwIfAborted()
   return { doc: entry.doc, assets }
+  } catch (error) { assets.discardExcept([]); throw error }
 }
 
 // A retained project keeps its assets and receives a fresh revision so old tabs cannot overwrite it.
@@ -165,83 +146,51 @@ export function discard(info, days) {
 export function recover(info) {
   return changeStatus(info, { deleted: null, expires: null })
 }
-function changeStatus(info, changes) {
-  return transaction(['projects','documents'], 'readwrite', (store, watch) => {
-    watch(store('projects').get(info.id), current => {
-      if (!current || current.revision !== info.revision) throw new UserError('Project changed. Refresh the library.')
-      watch(store('documents').get(info.id), entry => {
-        if (!entry || entry.revision !== current.revision) throw new UserError('Missing project data.')
-        entry.revision = id()
-        store('documents').put(entry)
-        store('projects').put({ ...current, ...changes, revision: entry.revision })
-      })
-    })
+function changeStatus(info,changes) {
+  return update(async tx => {
+    const {project,document}=await previous(tx,info)
+    const revision=id()
+    tx.put('documents',{...document,revision},document)
+    tx.put('projects',{...project,...changes,revision},project)
   })
 }
-export function expire() {
-  return transaction(['projects','documents'], 'readwrite', (store, watch) => {
-    watch(store('projects').getAll(), items => {
-      for (const item of items) {
-        if (!item.deleted || !item.expires || item.expires > Date.now()) continue
-        store('projects').delete(item.id)
-        store('documents').delete(item.id)
+
+export async function expire() {
+  // Walk only the expiry index. Recheck deadlines inside the write to avoid deleting a restored item.
+  for (;;) {
+    const ids=await expired()
+    if (!ids.length) return
+    await update(async tx => {
+      for (const id of ids) {
+        const info=await tx.get('projects',id)
+        if (!info?.deleted || info.expires>Date.now()) throw new UserError('Retention changed. Reopen Recently Deleted.')
+        const {document}=await previous(tx,info)
+        erase(tx,info,document)
       }
     })
-  })
+    if (ids.length<20) return
+  }
 }
-export function snapshotLibrary() {
-  const names = ['projects','documents','fonts']
-  return transaction(names, 'readonly', (store, watch) => {
-    const result = {}
-    for (const name of names) watch(store(name).getAll(), records => {
-      result[name] = records
-      return result
-    })
-  })
-}
-export function importLibrary(projects, fonts, required) {
-  return transaction(['projects','documents','fonts'], 'readwrite', (store, watch) => {
-    watch(store('fonts').getAll(), saved => {
-      for (const font of fonts) {
-        const other = saved.find(f => f.title === font.title)
-        if (!other) store('fonts').add(font)
-        else {
-          const bytes = new Uint8Array(font.bytes)
-          if (other.bytes.byteLength !== font.bytes.byteLength ||
-              !new Uint8Array(other.bytes).every((v,i) => v === bytes[i])) {
-            throw new UserError('An imported font conflicts with a saved font.')
-          }
+export function removeAsset(type,item) {
+  return update(async tx => {
+    const saved=await tx.get(type,item.id)
+    if (!saved) throw new UserError('Library item no longer exists.')
+    if (type==='fonts') {
+      for (const id of await keys('documents')) {
+        const record=await tx.get('documents',id)
+        if (record.doc.layers.some(l => l.caption?.font===saved.title)) {
+          throw new UserError('This font is used by a project, possibly in Recently Deleted.')
         }
       }
-      for (const name of required) {
-        if (!fonts.some(f => f.title === name) && !saved.some(f => f.title === name)) {
-          throw new UserError('A required font is missing.')
-        }
-      }
-      for (const { info, entry } of projects) {
-        store('projects').add(info)
-        store('documents').add(entry)
-      }
-    })
-  })
-}
-export function removeAsset(type, item) {
-  return transaction([type,'documents'], 'readwrite', (store, watch) => {
-    if (type === 'stickers') return store(type).delete(item.id)
-    watch(store('documents').getAll(), records => {
-      if (records.some(record => record.doc.layers.some(l => l.caption?.font === item.title))) {
-        throw new UserError('This font is used by a project, possibly in Recently Deleted.')
-      }
-      store('fonts').delete(item.id)
-    })
+    }
+    tx.remove(type,saved)
   })
 }
 export function reserveNumber(base) {
-  return transaction(['numbers'], 'readwrite', (store, watch) => {
-    watch(store('numbers').get(base), old => {
-      const count = (old?.count || 0) + 1
-      store('numbers').put({ id: base, count })
-      return count
-    })
+  return update(async tx => {
+    const old=await tx.get('numbers',base)
+    const count=(old?.count||0)+1
+    tx.put('numbers',{id:base,count},old)
+    return count
   })
 }

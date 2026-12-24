@@ -1,7 +1,7 @@
 import { prefs, set } from './preferences.js'
-import { modal, selected, UserError } from './ui.js'
+import { modal, selected, UserError, report } from './ui.js'
 import { caption, layout, renderText } from './text.js'
-import { fonts, importFont } from './media.js'
+import { fonts, importFont, loadFonts } from './media.js'
 import { clamp, rgb } from './pixels.js'
 import { insert, layer, page, selectedLayer } from './model.js'
 import { button, choices, el, input, options, range, row, toggle } from './ui.js'
@@ -157,6 +157,9 @@ function fontControls(e, draft) {
     e.preview()
   }
   for (const name of fonts.keys()) addFace(name)
+  loadFonts().then(() => {
+    if (grid.isConnected) for (const name of fonts.keys()) if (!buttons.has(name)) addFace(name)
+  }).catch(error => { if (grid.isConnected) report(error) })
   return [button('Import Font from Files', () => importFont(choose), 'wide', 'Import Font'), grid]
 }
 

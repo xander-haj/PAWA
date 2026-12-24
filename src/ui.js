@@ -50,8 +50,12 @@ export function button(label, action, cls = '', symbol) {
     b.setAttribute('aria-label', label)
     b.title = label
   } else b.append(label)
+  let running = false
   b.onclick = async event => {
+    if (running) return
+    running = true
     try { await action(event) } catch (error) { report(error) }
+    finally { running = false }
   }
   return b
 }
@@ -122,7 +126,7 @@ export function toggle(label, value, change) {
   return el('label', 'field', label, field)
 }
 
-export function modal(title) {
+export function modal(title,unlock=false) {
   const dialog = el('dialog')
   dialog.setAttribute('aria-label', title)
   const body = el('div', 'body')
@@ -132,7 +136,11 @@ export function modal(title) {
   dialog.append(head, body, foot)
   document.body.append(dialog)
   dialog.addEventListener('close', () => dialog.remove(), { once: true })
-  dialog.showModal()
+  if (!unlock && document.body.classList.contains('locked')) {
+    window.addEventListener('freestyleunlocked',() => {
+      if (dialog.isConnected) dialog.showModal()
+    },{once:true})
+  } else dialog.showModal()
   return { dialog, body, foot, close, head }
 }
 
@@ -154,7 +162,9 @@ export function confirmAction(title, message, label, accept) {
 
 export class UserError extends Error {}
 export function report(error, fallback = 'Couldn’t complete this action.') {
-  console.error('Freestyle', new Date().toISOString(), fallback, error?.name)
+  if (error?.name==='AbortError') return
+  console.error('Freestyle operation failed')
+  if (['NotAllowedError','SecurityError'].includes(error?.name)) fallback='Permission denied. Check browser permissions.'
   const m = modal('Freestyle')
   if (error instanceof UserError) m.body.append(error.message)
   else if (error?.name === 'QuotaExceededError') m.body.append('This site has reached its storage limit.')
@@ -162,15 +172,25 @@ export function report(error, fallback = 'Couldn’t complete this action.') {
   m.foot.append(button('OK', m.close, 'primary'))
 }
 
+export async function waitForUnlock() {
+  if (!document.body.classList.contains('locked')) return
+  await new Promise(resolve => window.addEventListener('freestyleunlocked',resolve,{once:true}))
+}
 export async function busy(message, task) {
+  await waitForUnlock()
   const d = el('dialog', 'busy', el('span', 'spinner'), message)
+  const abort=new AbortController()
+  const cancel=button('Cancel',() => { cancel.disabled=true; abort.abort() })
+  const seal=() => { cancel.disabled=true }
+  if (task.length) d.append(cancel)
   d.setAttribute('role', 'status')
   d.oncancel = event => event.preventDefault()
   document.body.append(d)
   d.showModal()
   try {
     await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
-    return await task()
+    abort.signal.throwIfAborted()
+    return await task(abort.signal,seal)
   } finally {
     d.close()
     d.remove()
@@ -182,6 +202,7 @@ export function pickFiles(accept, multiple, callback) {
   Object.assign(field, { type: 'file', accept, multiple })
   field.onchange = async () => {
     if (!field.files.length) return
+    await waitForUnlock()
     try { await callback([...field.files]) } catch (error) { report(error, 'Couldn’t process the selected files.') }
   }
   field.click()

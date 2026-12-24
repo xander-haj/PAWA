@@ -1,33 +1,23 @@
 import { button, el, input, modal, note, row, selected, strip, UserError } from './ui.js'
 import { openTextPicker } from './text-color-picker.js'
 
-const prefix = 'freestyle:text-colors:' + new URL('.', location.href).pathname
+import { setting, saveSettings, remember as persist } from './library-db.js'
 const fixed = ['#ffffff', '#000000']
 const isColor = value => typeof value === 'string' && /^#[a-f0-9]{6}$/.test(value)
-let recent = []
-try {
-  const saved = JSON.parse(localStorage.getItem(prefix + ':recent') || '[]')
-  if (Array.isArray(saved)) {
-    recent = [...new Set(saved.filter(value => isColor(value) && !fixed.includes(value)))].slice(0,24)
-  }
-} catch {
-  // The palette still works for the current session when preference storage is restricted.
+function recentColors() {
+  const saved = setting('recent',[])
+  return [...new Set(saved.filter(value => isColor(value) && !fixed.includes(value)))].slice(0,24)
 }
-
 function remember(value) {
+  const recent = recentColors()
   if (!isColor(value) || fixed.includes(value) || recent[0] === value) return
-  recent = [value, ...recent.filter(color => color !== value)].slice(0,24)
-  try {
-    localStorage.setItem(prefix + ':recent', JSON.stringify(recent))
-  } catch {
-    console.warn('Recent text colors apply to this session only.')
-  }
+  persist('recent',[value,...recent.filter(color => color !== value)].slice(0,24))
 }
 
 // Re-read before each save so adding a color does not replace a previously saved set from another tab.
 export function readSets() {
   try {
-    const sets = JSON.parse(localStorage.getItem(prefix + ':sets') || '[]')
+    const sets = structuredClone(setting('sets',[]))
     if (Array.isArray(sets) && sets.every(set => typeof set?.name === 'string' && set.name.trim() &&
       Array.isArray(set.colors) && set.colors.every(isColor))) {
       return sets.sort((a,b) => a.name.localeCompare(b.name))
@@ -46,22 +36,19 @@ function save(name, value, create) {
     if (set.colors.includes(value)) return
     set.colors.push(value)
   } else sets.push({ name, colors: [value] })
-  try {
-    localStorage.setItem(prefix + ':sets', JSON.stringify(sets))
-  } catch {
-    throw new UserError('Couldn’t save the color. Check storage for this site.')
-  }
+  return writeSets(sets)
 }
 
 function addToSet(value, done) {
   const sets = readSets()
   const m = modal('Add to Set')
   const name = input('New set name', '')
+  name.maxLength=256
   name.placeholder = 'New set name'
   const sample = el('span', 'color-sample')
   sample.style.backgroundColor = value
-  function add(key, create) {
-    save(key, value, create)
+  async function add(key, create) {
+    await save(key, value, create)
     m.close()
     done?.()
   }
@@ -121,7 +108,7 @@ export function textPalette(title, initial, change, typing = false) {
     wheel.style.setProperty('--fill', value)
     wheel.title = title + ' · ' + value.toUpperCase()
     for (const b of pinned) selected(b, b.dataset.color === value)
-    history.replaceChildren(...recent.map(hex => dot(hex, value, pick)))
+    history.replaceChildren(...recentColors().map(hex => dot(hex, value, pick)))
     history.scrollLeft = 0
   }
   function pick(hex) {
@@ -144,13 +131,15 @@ export function chooseSaved(current, choose) {
   m.body.append(savedColors(current, value => { choose(value); m.close() }),
     button('Add to Set', () => { m.close(); addToSet(current.toLowerCase()) }, 'wide', 'Add'))
 }
+export function validateSets(sets) {
+  if (!Array.isArray(sets) || sets.length>4096 || !sets.every(s => typeof s?.name === 'string' &&
+      s.name.trim() && s.name.length<=256 && Array.isArray(s.colors) && s.colors.length<=4096 && s.colors.every(isColor))) throw new UserError('Invalid color sets.')
+  return sets
+}
 export function writeSets(sets) {
-  if (!Array.isArray(sets) || !sets.every(s => typeof s?.name === 'string' && s.name.trim() &&
-      Array.isArray(s.colors) && s.colors.every(isColor))) throw new UserError('Invalid color sets.')
-  localStorage.setItem(prefix + ':sets', JSON.stringify(sets))
+  return saveSettings({sets:validateSets(sets)})
 }
 export function clearRecent() {
-  localStorage.removeItem(prefix + ':recent')
-  recent = []
+  return saveSettings({recent:[]})
 }
 export function addColor(value, done) { addToSet(value, done) }

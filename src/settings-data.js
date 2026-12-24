@@ -1,10 +1,16 @@
-import { page, action, button, busy, color, confirmAction, el, input, modal, note, pickFiles, row, UserError } from './ui.js'
-import { addColor, readSets, writeSets, clearRecent } from './text-palette.js'
-import { importFont, loadFonts, forgetFont, thumbnail, fontCacheBytes, clearFontCache } from './media.js'
-import { all, expire, publish, recover, removeAsset } from './storage.js'
+import { page, toggle, action, button, busy, color, confirmAction, el, input, modal, note, pickFiles, report, row, UserError } from './ui.js'
+import { addColor, readSets, writeSets, validateSets, clearRecent } from './text-palette.js'
+import { importFont, forgetFont, thumbnail, fontCacheBytes, clearFontCache } from './media.js'
+import { projectPage, trashBytes, encrypted, fontDirectory, stickerDirectory } from './library-db.js'
+import { browserMetrics } from './storage-view.js'
+import { protection } from './library-lock.js'
+import { safeParse } from './vault.js'
+import { expire, publish, recover, removeAsset } from './storage.js'
 import { backup, restoreBackup } from './backup.js'
+import { controls, usageRows } from './capacity.js'
+import { exportAll, importAll } from './all-data.js'
 import { download, bytes } from './export.js'
-import { prefs, importSettings, writeLocal } from './preferences.js'
+import { prefs, importSettings } from './preferences.js'
 import { applyAppearance } from './appearance.js'
 
 function notice(message) {
@@ -15,10 +21,21 @@ function notice(message) {
 export async function deleted() {
   await expire()
   const m = page('Recently Deleted')
-  async function show() {
-    const items = (await all('projects')).filter(p => p.deleted).sort((a,b) => b.deleted-a.deleted)
+  let current=1
+  async function show(number=current) {
+    const {items,page,pages,unreadable}=await projectPage('Trash',number)
+    current=page
+    m.foot.replaceChildren()
+    if (pages>1) {
+      const previous=button('Previous',() => show(page-1))
+      const next=button('Next',() => show(page+1))
+      previous.disabled=page===1
+      next.disabled=page===pages
+      m.foot.append(previous,note(page+' / '+pages),next)
+    }
     m.body.replaceChildren()
-    if (!items.length) m.body.append(note('No recently deleted projects.'))
+    if (unreadable) m.body.append(note('Some previews could not be read. Reload before making changes.'))
+    else if (!items.length) m.body.append(note('No recently deleted projects.'))
     for (const project of items) {
       const img = thumbnail(project.thumb)
       img.className = 'mini'
@@ -31,13 +48,13 @@ export async function deleted() {
     }
   }
   await show()
+  return m
 }
 export async function manage(type) {
   const fonts = type === 'fonts'
-  if (fonts) await loadFonts()
   const m = page(fonts ? 'Imported Fonts' : 'Saved Stickers')
   async function show() {
-    const records = await all(type)
+    const records=fonts ? [...await fontDirectory()].map(([title,id]) => ({id,title})) : await stickerDirectory()
     m.body.replaceChildren()
     if (fonts) m.body.append(button('Import Font',() => importFont(show),'wide','Import Font'))
     if (!records.length) m.body.append(note(fonts ? 'No imported fonts.' : 'No saved stickers.'))
@@ -66,11 +83,11 @@ export function palettes() {
   const list = el('div','stack')
   function show() {
     const sets = readSets()
-    function change(mutator) {
+    async function change(mutator) {
       const latest = readSets()
       if (JSON.stringify(latest) !== JSON.stringify(sets)) { show(); throw new UserError('Palettes changed. Try again.') }
       mutator(latest)
-      writeSets(latest)
+      await writeSets(latest)
       show()
     }
     list.replaceChildren()
@@ -82,7 +99,7 @@ export function palettes() {
         if (!name || sets.some((s,j) => j !== i && s.name.toLowerCase() === name.toLowerCase())) {
           throw new UserError('Choose a unique palette name.')
         }
-        change(sets => { sets[i].name = name })
+        return change(sets => { sets[i].name = name })
       }),action('Delete '+item.name,() => confirmAction('Delete palette?',item.name,'Delete',
         () => change(sets => sets.splice(i,1))),'Delete')))
       const dots = el('div','color-set')
@@ -97,38 +114,43 @@ export function palettes() {
   }
   show()
   m.body.append(color('Color',ink,v => { ink = v }),button('Add to Set',() => addColor(ink,show),'wide','Add'),
-    list,button('Clear recent colors',() => { clearRecent(); notice('Recent colors cleared.') }))
+    list,button('Clear recent colors',async () => { await clearRecent(); notice('Recent colors cleared.') }))
 }
 
-// Measure serialized recipes and the payloads owned by each store without counting shared references twice.
-function payload(value) {
-  if (value instanceof Blob) return value.size
-  if (value instanceof ArrayBuffer) return value.byteLength
-  if (value instanceof Map) return [...value.values()].reduce((sum,v) => sum + payload(v),0)
-  if (value && typeof value === 'object') return Object.entries(value).reduce((n,[key,v]) => n+key.length+payload(v),0)
-  return new TextEncoder().encode(JSON.stringify(value)).length
-}
-export async function storage() {
+export async function storage(editing=false) {
   const m = page('Storage & Backup')
   const usage = el('div','stack')
   const cache = el('span')
   cache.setAttribute('aria-live','polite')
-  async function measure() {
-    const groups = { Projects:['projects','documents'], Collections:['albums','photos'], Stickers:['stickers'],
-      Fonts:['fonts'] }
-    const rows = []
-    let total = 0
-    for (const [name,stores] of Object.entries(groups)) {
-      let size = 0
-      for (const key of stores) size += payload(await all(key))
-      total += size
-      rows.push(row(el('strong','',name),bytes(size)))
-    }
-    cache.textContent = bytes(fontCacheBytes())
-    usage.replaceChildren(el('h3','',bytes(total)+' · Estimated library size'),...rows,
-      row(el('strong','','Temporary cache'),cache),
-      note('Estimated from loaded fonts. This memory is separate from saved library storage.'))
+  let trash = 0
+  async function measureTrash() {
+    trash=await trashBytes()
+    if (!m.dialog.open) return
+    measure()
   }
+  function measure() {
+    cache.textContent=bytes(fontCacheBytes())
+    usage.replaceChildren(...usageRows(trash),row(el('strong','','Temporary cache'),cache),
+      note('Temporary memory and browser overhead are outside the limit.'))
+  }
+  m.body.append(usage)
+  const maintenance=browserMetrics(m)
+  m.body.append(controls(measure))
+  if (!editing) {
+    m.body.append(el('h3','','Library security'))
+    protection(m)
+  }
+  let locked=encrypted()
+  m.body.append(el('h3','','All Data'),
+    toggle('Encrypt backup files',locked,value => { locked=value }),
+    note('Applies to full and project backups. Keep the backup password safe. Separate preferences and image exports are unencrypted.'),
+    note('Includes saved projects, Recently Deleted, collections, stickers, fonts and settings.'),
+    button('Export All Data',() => exportAll(locked),'primary','Download'))
+  if (!editing) m.body.append(button('Import All Data',()=>importAll(),'wide','Files'),
+    el('details','',el('summary','','Already extracted the ZIP?'),button('Import from folder',()=>importAll(true),'wide','Files')))
+  else m.body.append(note('Return Home to restore backups. Export includes only saved edits.'))
+  window.addEventListener('librarychange',measure)
+  m.dialog.addEventListener('close',()=>window.removeEventListener('librarychange',measure),{once:true})
   function exportPrefs() {
     const data = { format:'Freestyle-Web-Settings-1', prefs, palettes:readSets() }
     download(new Blob([JSON.stringify(data)],{type:'application/json'}),'Freestyle-settings.json')
@@ -136,31 +158,34 @@ export async function storage() {
   function importPrefs() {
     pickFiles('.json',false,async ([file]) => {
       if (file.size > 5000000) throw new UserError('Settings file too large.')
-      const data = JSON.parse(await file.text())
+      const data = safeParse(await file.text())
       if (data.format !== 'Freestyle-Web-Settings-1') throw new UserError('Choose a Freestyle web settings file.')
-      confirmAction('Import preferences?','Replace current preferences and color palettes?','Import',() => {
-        const previous = readSets()
-        writeSets(data.palettes)
-        try { importSettings(data.prefs) } catch (error) { writeSets(previous); throw error }
-        writeLocal('export',null)
-        writeLocal('size',null)
+      confirmAction('Import preferences?','Replace current preferences and color palettes?','Import',async () => {
+        await importSettings(data.prefs,validateSets(data.palettes))
         applyAppearance()
         notice('Preferences imported.')
       })
     })
   }
-  m.body.append(usage,note('Web backups include active editable projects and the imported fonts they use.'),
-    button('Back up all projects',() => busy('Preparing backup…',backup),'wide','Download'),
-    button('Restore projects as copies',() => pickFiles('.freestyle',false,async ([file]) => {
-      const count = await busy('Restoring projects…',() => restoreBackup(file))
+  if (!editing) m.body.append(el('h3','','Projects'),note('Web backups include active editable projects and the imported fonts they use.'),
+    button('Back up all projects',() => busy('Preparing backup…',(signal,seal) => backup(signal,seal,locked)),'wide','Download'),
+    button('Restore projects as copies',() => pickFiles('.freestyle,.locked',false,async ([file]) => {
+      const count = await busy('Restoring projects…',(signal,seal) => restoreBackup(file,signal,seal))
       await measure()
       notice('Restored projects · '+count.toLocaleString())
-    }),'wide','Files'),button('Export preferences',exportPrefs,'wide','Download'),
-    button('Import preferences',importPrefs,'wide','Files'),
+    }),'wide','Files'),el('h3','','Preferences'),button('Export preferences',exportPrefs,'wide','Download'),
+    button('Import preferences',importPrefs,'wide','Files'))
+  m.body.append(el('h3','','Maintenance'),...maintenance)
+  if (!editing) m.body.append(
     button('Clear temporary cache',() => {
       clearFontCache()
       cache.textContent = bytes(fontCacheBytes())
       notice('Temporary cache cleared.')
     },'wide','Delete'))
-  await measure()
+  if (!editing) m.body.append(button('Recently Deleted',async () => {
+    const view = await deleted()
+    view.dialog.addEventListener('close',() => measureTrash().catch(report),{once:true})
+  },'wide','Delete'))
+  measure()
+  await measureTrash()
 }

@@ -4,7 +4,8 @@ import { clamp, copy, encode, long, unit } from './pixels.js'
 import { id, dimensions, geometry, insert, insertPhotos, layer, page, place } from './model.js'
 import { button, busy, choices, color, el, input, modal, note, options, range, strip, toggle } from './ui.js'
 import { decode, pickImages, thumbnail } from './media.js'
-import { add, all } from './storage.js'
+import { stickerDirectory } from './library-db.js'
+import { add, get } from './storage.js'
 import { sizes } from './library.js'
 import { effects } from './effects.js'
 
@@ -154,7 +155,7 @@ export async function stickers(e) {
       if (category !== 'All' && category !== item.category) continue
       if (!(item.name + ' ' + item.category).toLocaleLowerCase().includes(query)) continue
       const b = button(item.name, () => busy('Adding sticker…', async () => {
-        const image = item.spec ? shapeImage(item.spec, 1024) : await decode(item.blob)
+        const image = item.spec ? shapeImage(item.spec, 1024) : await decode((await get('stickers',item.id)).blob)
         e.edit(doc => insert(doc, layer('Sticker', e.assets.put(image))))
         m.close()
       }), 'sticker')
@@ -170,7 +171,7 @@ export async function stickers(e) {
     display()
   }
   async function load() {
-    items = [...builtIn, ...await all('stickers')].sort((a,b) => a.name.localeCompare(b.name))
+    items = [...builtIn, ...await stickerDirectory()].sort((a,b) => a.name.localeCompare(b.name))
     tabs()
   }
   search.oninput = display

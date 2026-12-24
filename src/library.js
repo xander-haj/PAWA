@@ -1,3 +1,4 @@
+import { projectPage, get } from './library-db.js'
 import { appIcon } from './appearance.js'
 import { prefs, sorted, readLocal, writeLocal, projectTitle } from './preferences.js'
 import { settings } from './settings.js'
@@ -80,14 +81,15 @@ function hold(tile, remove) {
   }, true)
 }
 
-export async function home(root, launch, section = 'Projects', album = null, resume = false) {
+export async function home(root, launch, section = 'Projects', album = null, resume = false, pageNumber = 1) {
   const request = Symbol()
   root.libraryRequest = request
   const projects = section === 'Projects'
-  const items = album ? [] : await all(projects ? 'projects' : 'albums')
+  const result = projects ? await projectPage(prefs.sort,pageNumber) : null
+  const items = album ? [] : projects ? result.items : await all('albums')
   if (root.libraryRequest !== request) return
   writeLocal('tab', section)
-  const show = (tab = section, source) => home(root, launch, tab, source)
+  const show = (tab = section, source) => home(root, launch, tab, source, false, tab===section ? result?.page : 1)
   const mark = appIcon(el('img'))
   mark.alt = ''
   mark.width = mark.height = 32
@@ -100,12 +102,14 @@ export async function home(root, launch, section = 'Projects', album = null, res
   const grid = el('div', 'grid')
   const content = el('section', 'gallery', heading)
   async function open(info) {
-    await busy('Opening project…', async () => {
+    await busy('Opening project…', async signal => {
       // Pending tab reads cannot replace an editor after navigation.
       root.libraryRequest = null
-      await loadFonts()
-      const { doc, assets } = await restore(info)
+      const { doc, assets } = await restore(info,signal)
+      try { await loadFonts(doc,signal); signal.throwIfAborted() }
+      catch (error) { assets.discardExcept([]); throw error }
       if (doc.layers.some(l => l.caption && !fonts.has(l.caption.font))) {
+        assets.discardExcept([])
         throw new UserError('A font used by this project is missing. Import it again and retry.')
       }
       await launch(info, doc, assets)
@@ -114,8 +118,8 @@ export async function home(root, launch, section = 'Projects', album = null, res
   }
   if (resume && prefs.resume) {
     const key = readLocal('last')
-    const recent = (projects ? items : await all('projects')).find(item => item.id === key && !item.deleted)
-    if (recent) {
+    const recent = key ? await get('projects',key) : null
+    if (recent && !recent.deleted) {
       try { await open(recent); return }
       catch (error) { await show(); report(error); return }
     }
@@ -131,7 +135,7 @@ export async function home(root, launch, section = 'Projects', album = null, res
         doc.background.color = prefs.background === 'Black' ? '#000000' : prefs.paper
       }
       const assets = new Assets()
-      await loadFonts()
+      await loadFonts(doc)
       await launch(info, doc, assets, true)
       writeLocal('last', info.id)
       writeLocal('size', size)
@@ -154,15 +158,17 @@ export async function home(root, launch, section = 'Projects', album = null, res
     field.focus()
   }
   const visible = items.filter(item => !item.deleted)
+  if (result?.unreadable) content.append(note('Some project previews could not be read. '+
+    'Reload before editing. Saved data has been left in place.'))
   if (album) content.append(albumGrid(album))
-  else if (!visible.length) {
+  else if (!visible.length && !result?.unreadable) {
     const mark = appIcon(el('img'))
     mark.alt = ''
     content.append(el('div', 'empty', mark, el('h2', '', projects ? 'Start your first project' : 'No collections yet'),
       note(projects ? 'Your editable projects will appear here.' :
         'Group photos here to reuse them in your projects.')))
   } else {
-    for (const item of sorted(visible)) {
+    for (const item of projects ? visible : sorted(visible)) {
       const b = button('', () => projects ? open(item) : show(section, item), 'tile')
       const image = item.thumb || item.cover
       const count = item.photos?.length
@@ -188,6 +194,18 @@ export async function home(root, launch, section = 'Projects', album = null, res
         wrap.append(action('Delete ' + item.title, remove, 'Delete'))
       }
       grid.append(wrap)
+    }
+    if (result?.pages>1) {
+      const go = n => home(root,launch,section,null,false,n)
+      const prev = button('Previous',() => go(result.page-1))
+      const next = button('Next',() => go(result.page+1))
+      prev.disabled=result.page===1
+      next.disabled=result.page===result.pages
+      const label = el('span','note','Page '+result.page+' of '+result.pages)
+      label.setAttribute('role','status')
+      const nav=el('nav','row pager',prev,label,next)
+      nav.setAttribute('aria-label','Project pages')
+      content.append(nav)
     }
     content.append(grid)
   }

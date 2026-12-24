@@ -1,63 +1,129 @@
 import { assetsOf, budget, id, validate } from './model.js'
-import { snapshotLibrary, importLibrary } from './storage.js'
-import { standardFonts, face, loadFonts } from './media.js'
+import { standardFonts, face } from './media.js'
 import { validStyle, hexColor } from './preferences.js'
 import { groups } from './filters.js'
 import { frames, figures } from './art.js'
 import { blends } from './render.js'
 import { UserError } from './ui.js'
-import { download } from './export.js'
 
 const format = 'Freestyle-Web-1'
 const check = ok => { if (!ok) throw new UserError('Invalid or incomplete Freestyle web backup.') }
 const allowed = (n, low, high) => Number.isFinite(n) && n >= low && n <= high
 const validName = name => typeof name === 'string' && name.trim() && name.length <= 256
 
-// A length-prefixed manifest references byte ranges in a single Blob. Images stay binary throughout.
-export async function backup() {
-  const { projects, documents, fonts } = await snapshotLibrary()
-  const parts = [], required = new Set()
+import { keys, get, status, unchanged, fontDirectory, appendCopies } from './library-db.js'
+import { checksum, json, destination } from './portable-zip.js'
+import { bitmap } from './file-checks.js'
+import { openFile, protect, checkSpace } from './secure-file.js'
+import { safeParse } from './vault.js'
 
-  function append(data) {
-    const size = data.size ?? data.byteLength
-    parts.push(data)
-    return size
-  }
-  const entries = new Map(documents.map(entry => [entry.id,entry]))
-  const manifest = { format, projects: [], fonts: [] }
-  for (const info of projects) {
-    if (info.deleted) continue
-    const entry = entries.get(info.id)
-    check(entry?.revision === info.revision && entry.version === 1)
-    const { doc, blobs } = entry
-    recipe(doc)
-    for (const layer of doc.layers) {
-      if (layer.caption && !standardFonts.has(layer.caption.font)) required.add(layer.caption.font)
+// Collect only recipes and lengths, then stream each payload from the same logical snapshot.
+export async function backup(signal,finish,locked) {
+  let out=await destination(signal,locked,true)
+  try {
+    if (locked) out=await protect(out,signal)
+    const snapshot=status(),required=new Set(),ids=[]
+    const manifest={format,projects:[],fonts:[],checksums:[]}
+    let payload=0
+    async function inspect(blob) {
+      payload+=blob.size
+      check(payload<=256*1024**3 && manifest.checksums.length<1000000)
+      manifest.checksums.push(await checksum(blob,signal))
     }
-    const assets = [...assetsOf(doc)].map(key => [key, append(blobs.get(key))])
-    manifest.projects.push({ title: info.title, created: info.created ?? info.modified,
-      doc, assets, thumb: append(info.thumb) })
+    for (const key of await keys('projects')) {
+      signal.throwIfAborted()
+      const info=await get('projects',key)
+      if (info.deleted) continue
+      const {doc,blobs,revision}=await get('documents',key)
+      check(revision===info.revision)
+      for (const l of doc.layers) if (l.caption && !standardFonts.has(l.caption.font)) required.add(l.caption.font)
+      const assets=[...assetsOf(doc)].map(id => [id,blobs.get(id).size])
+      for (const [id] of assets) await inspect(blobs.get(id))
+      await inspect(info.thumb)
+      manifest.projects.push({title:info.title,created:info.created??info.modified,doc,assets,thumb:info.thumb.size})
+      ids.push(key)
+    }
+    if (!ids.length) throw new UserError('There are no active projects to back up.')
+    const fonts=await fontDirectory()
+    for (const title of required) {
+      if (!fonts.has(title)) throw new UserError('Import the missing project font before backing up.')
+      const {bytes}=await get('fonts',fonts.get(title))
+      await inspect(new Blob([bytes]))
+      manifest.fonts.push({title,size:bytes.byteLength})
+    }
+    manifest.crc=await checksum(json(manifest),signal)
+    const headerBytes=new TextEncoder().encode(JSON.stringify(manifest))
+    check(payload+4+headerBytes.length<=256*1024**3)
+    if (headerBytes.length>64000000) throw new UserError('The project list is too large. Use Export All Data.')
+    const header=new DataView(new ArrayBuffer(4))
+    header.setUint32(0,headerBytes.length)
+    await out.write(new Blob([header,headerBytes]))
+    for (const [i,key] of ids.entries()) {
+      signal.throwIfAborted()
+      const {blobs}=await get('documents',key)
+      for (const [id] of manifest.projects[i].assets) {
+        signal.throwIfAborted()
+        await out.write(blobs.get(id))
+      }
+      await out.write((await get('projects',key)).thumb)
+    }
+    for (const title of required) {
+      signal.throwIfAborted()
+      await out.write(new Blob([(await get('fonts',fonts.get(title))).bytes]))
+    }
+    await unchanged(snapshot)
+    signal.throwIfAborted()
+    finish()
+    await out.close()
+  } catch (error) {
+    await out.abort().catch(() => console.warn('Backup cleanup interrupted.'))
+    throw error
   }
-  for (const font of fonts) {
-    if (required.has(font.title)) manifest.fonts.push({ title: font.title, size: append(font.bytes) })
-  }
-  if (manifest.fonts.length !== required.size) throw new UserError('A project font is missing. Import it before backing up.')
-  if (!manifest.projects.length) throw new UserError('There are no active projects to back up.')
-  const json = new TextEncoder().encode(JSON.stringify(manifest))
-  check(json.length <= 64000000)
-  const header = new DataView(new ArrayBuffer(4))
-  header.setUint32(0, json.length)
-  download(new Blob([header, json, ...parts]), 'Freestyle-web.freestyle')
 }
 
-function recipe(doc) {
+function fields(object,allowed) {
+  check(object && Object.getPrototypeOf(object)===Object.prototype &&
+    Object.keys(object).every(k => allowed.includes(k)))
+}
+const rectangle=['x','y','w','h']
+const layerFields=['id','asset','kind','x','y','extent','angle','crop','geometry','locked','hidden','opacity',
+  'strength','blend','effects','flipX','flipY','tiltX','tiltY','rounding','outline','outlineInk','border',
+  'borderInk','borderAlpha','frame','shadow','shadowInk','blur','dx','dy','caption','shape','bounds','mask']
+const effectFields=['name','strength','amount','x','y','hue','saturation','lightness','first','second',
+  'tolerance','curves','mask','shiftEdge']
+
+export function recipe(doc) {
+  fields(doc,['w','h','layers','selection','effects','trim','background'])
+  if (doc.trim) {
+    fields(doc.trim,['w','h','rect'])
+    fields(doc.trim.rect,rectangle)
+  }
   validate(doc)
+  check(doc.layers.length<=2048)
+  const uuid=v => typeof v==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v)
+  for (const id of assetsOf(doc)) check(uuid(id))
+  check(doc.selection==null || doc.layers.some(l => l.id===doc.selection))
   const bg = doc.background
+  fields(bg,['kind','color','detail','tile','scale','effects','asset'])
   check(['White','Transparent','Color','Texture','Pattern','Photo'].includes(bg.kind))
+  check(['Paper','Linen','Dots','Grid','Stripes','Checks'].includes(bg.tile))
   check(bg.kind !== 'Photo' || bg.asset)
   check(allowed(bg.scale,0.2,3) && hexColor(bg.color) && hexColor(bg.detail))
   for (const layer of doc.layers) {
     const { caption, geometry, bounds, shape } = layer
+    fields(layer,layerFields)
+    fields(geometry,['turns','flipX','flipY','angle','horizontal','vertical'])
+    if (shape) fields(shape,['figure','fill','outline','filled','width','ratio'])
+    if (layer.crop) fields(layer.crop,rectangle)
+    if (bounds) {
+      fields(bounds,rectangle)
+      check(bounds.w>0 && bounds.h>0 && bounds.x+bounds.w<=1.0000001 && bounds.y+bounds.h<=1.0000001)
+    }
+    if (caption) fields(caption,['text','font','fill','stroke','width','shadow','opacity','blur','x','y',
+      'alignment','tracking','spacing','curve','bend','highlight','marker','wrap','deviceFont'])
+    check(uuid(layer.id) && ['Photo','Sticker','Merged','Drawing','Shape','Text'].includes(layer.kind))
+    check([layer.hidden,layer.locked,layer.flipX,layer.flipY,geometry?.flipX,geometry?.flipY]
+      .every(v => typeof v==='boolean') && allowed(layer.borderAlpha,0,1))
     check(validName(layer.kind) && [layer.asset,caption,shape].filter(Boolean).length === 1)
     check([layer.x,layer.y,layer.extent,layer.opacity].every(Number.isFinite))
     check(validName(layer.id) && blends.includes(layer.blend) && frames.includes(layer.frame))
@@ -69,12 +135,14 @@ function recipe(doc) {
       allowed(geometry.horizontal,-1,1) && allowed(geometry.vertical,-1,1))
     if (bounds) check([bounds.x,bounds.y,bounds.w,bounds.h].every(n => allowed(n,0,1)))
     if (caption) check(validStyle(caption) && (caption.wrap == null || allowed(caption.wrap,1,250000)))
-    if (shape) check(hexColor(shape.fill) && hexColor(shape.outline) &&
+    if (shape) check(typeof shape.filled==='boolean' && hexColor(shape.fill) && hexColor(shape.outline) &&
       figures.includes(shape.figure) && allowed(shape.ratio,0.3,3) && allowed(shape.width,0,16))
   }
   const effects = Object.values(groups).flat()
   for (const item of [doc,bg,...doc.layers]) {
+    check(item.effects.length<=256)
     for (const effect of item.effects) {
+      fields(effect,effectFields)
       check(effects.includes(effect.name) && [effect.first,effect.second].every(hexColor))
       check([effect.amount,effect.hue,effect.saturation,effect.lightness].every(n => allowed(n,-1,1)))
       check([effect.x,effect.y,effect.strength,effect.tolerance].every(n => allowed(n,0,1)))
@@ -83,65 +151,79 @@ function recipe(doc) {
   }
 }
 
-export async function restoreBackup(file) {
-  check(file.size > 4)
-  const length = new DataView(await file.slice(0,4).arrayBuffer()).getUint32(0)
-  let offset = 4 + length
-  check(length <= 64000000 && offset <= file.size)
-  const manifest = JSON.parse(await file.slice(4,offset).text(), (key,value) => {
-    check(!['__proto__','constructor','prototype'].includes(key))
-    return value
-  })
-  check(manifest?.format === format && Array.isArray(manifest.projects) && manifest.projects.length &&
-    Array.isArray(manifest.fonts))
-  function take(size, type) {
-    check(Number.isSafeInteger(size) && size > 0 && offset + size <= file.size)
-    offset += size
-    return file.slice(offset-size, offset, type)
+export async function restoreBackup(source,signal,finish) {
+  const file=await openFile(source,signal)
+  check(file.size>4 && file.size<=256*1024**3)
+  const length=new DataView(await (await file.slice(0,4)).arrayBuffer()).getUint32(0)
+  let offset=4+length
+  check(length<=64000000 && offset<=file.size)
+  const manifest=safeParse(await (await file.slice(4,offset)).text())
+  fields(manifest,['format','projects','fonts','checksums','crc'])
+  // Earlier Freestyle-Web-1 archives predate checksums. A partial integrity table is invalid.
+  if (Object.hasOwn(manifest,'crc') || Object.hasOwn(manifest,'checksums')) {
+    const {crc,...content}=manifest
+    check(Array.isArray(content.checksums) && content.checksums.length<=1000000)
+    check(crc===await checksum(json(content),signal))
   }
-  async function image(size, thumb = false) {
-    const blob = take(size, thumb ? 'image/jpeg' : 'image/png')
-    const header = new DataView(await blob.slice(0,24).arrayBuffer())
-    if (thumb) check(header.getUint16(0) === 0xffd8 && size < 2000000)
-    else check(size <= 100000000 && header.getUint32(0) === 0x89504e47 && header.getUint32(4) === 0x0d0a1a0a &&
-      header.getUint32(12) === 0x49484452 && header.getUint32(16) <= 4096 && header.getUint32(20) <= 4096)
-    const decoded = await createImageBitmap(blob)
-    const { width, height } = decoded
+  let part=0
+  check(manifest?.format===format && Array.isArray(manifest.projects) && manifest.projects.length &&
+    manifest.projects.length<=1000000 && Array.isArray(manifest.fonts) && manifest.fonts.length<=1000000)
+  for (const p of manifest.projects) fields(p,['title','created','doc','assets','thumb'])
+  for (const f of manifest.fonts) fields(f,['title','size'])
+  await checkSpace(file.size)
+  async function take(size,type) {
+    signal.throwIfAborted()
+    check(Number.isSafeInteger(size) && size>0 && offset+size<=file.size)
+    offset+=size
+    const data=await file.slice(offset-size,offset,type)
+    if (manifest.checksums) check(manifest.checksums[part++]===await checksum(data,signal))
+    return data
+  }
+  async function image(size,thumb=false,remaining=budget) {
+    const type=thumb?'image/jpeg':'image/png'
+    check(size<=(thumb?2000000:100000000))
+    const blob=await take(size,type)
+    const decoded=await bitmap(blob,thumb?360:4096,remaining,type)
+    const cost=decoded.width*decoded.height*4
     decoded.close()
-    check(Math.max(width,height) <= (thumb ? 360 : 4096))
-    return { blob, cost: width * height * 4 }
+    return {blob,cost}
   }
-  const projects = [], fonts = [], required = new Set()
-  for (const { title, created, doc, assets, thumb } of manifest.projects) {
-    check(validName(title) && Number.isFinite(created) && Array.isArray(assets))
-    recipe(doc)
-    const keys = assetsOf(doc), blobs = new Map()
-    let remaining = budget
-    for (const [key, size] of assets) {
-      check(validName(key) && keys.delete(key))
-      const { blob, cost } = await image(size)
-      remaining -= cost
-      check(remaining >= 0)
-      blobs.set(key, blob)
+  const required=new Set()
+  await appendCopies(async put => {
+    for (const {title,created,doc,assets,thumb} of manifest.projects) {
+      check(typeof title==='string' && title.trim() && title.length<=400 && Number.isSafeInteger(created) &&
+        Array.isArray(assets))
+      recipe(doc)
+      const keys=assetsOf(doc),blobs=new Map()
+      let remaining=budget
+      for (const [key,size] of assets) {
+        check(keys.delete(key))
+        const {blob,cost}=await image(size,false,remaining)
+        remaining-=cost
+        blobs.set(key,blob)
+      }
+      check(!keys.size)
+      for (const l of doc.layers) if (l.caption && !standardFonts.has(l.caption.font)) required.add(l.caption.font)
+      const identity={id:id(),revision:id()}
+      await put('documents',{...identity,version:1,doc:{...doc,selection:null},blobs})
+      await put('projects',{...identity,title,created,modified:Date.now(),w:doc.w,h:doc.h,
+        thumb:(await image(thumb,true)).blob})
     }
-    check(!keys.size)
-    for (const l of doc.layers) if (l.caption && !standardFonts.has(l.caption.font)) required.add(l.caption.font)
-    const identity = { id: id(), revision: id() }
-    projects.push({
-      info: { ...identity, title, created, modified: Date.now(), w: doc.w, h: doc.h, thumb: (await image(thumb,true)).blob },
-      entry: { ...identity, version: 1, doc: { ...doc, selection: null }, blobs }
-    })
-  }
-  for (const { title, size } of manifest.fonts) {
-    check(required.has(title) && size <= 20000000 && !fonts.some(f => f.title === title))
-    const bytes = await take(size).arrayBuffer()
-    check([0x10000,0x4f54544f,0x74727565].includes(new DataView(bytes).getUint32(0)))
-    const record = { id: id(), title, bytes }
-    await face(record)
-    fonts.push(record)
-  }
-  check(offset === file.size)
-  await importLibrary(projects, fonts, required)
-  await loadFonts()
-  return projects.length
+    const saved=await fontDirectory()
+    for (const {title,size} of manifest.fonts) {
+      check(required.delete(title) && size<=20000000)
+      const bytes=await (await take(size)).arrayBuffer()
+      const record={id:id(),title,bytes}
+      await face(record)
+      if (saved.has(title)) {
+        const old=(await get('fonts',saved.get(title))).bytes
+        const incoming=new Uint8Array(bytes)
+        check(old.byteLength===size && new Uint8Array(old).every((b,i) => incoming[i]===b))
+      } else await put('fonts',record)
+    }
+    signal.throwIfAborted()
+    if (manifest.checksums) check(part===manifest.checksums.length)
+    check(offset===file.size && [...required].every(name => saved.has(name)))
+  },() => { signal.throwIfAborted(); finish() })
+  return manifest.projects.length
 }

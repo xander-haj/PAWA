@@ -3,9 +3,15 @@ import { applyAppearance } from './appearance.js'
 import { usePalettes } from './ui.js'
 import { chooseSaved } from './text-palette.js'
 import { connect, expire } from './storage.js'
+import { discardOldExports } from './portable-zip.js'
+import { warnings } from './capacity.js'
+import { storage } from './settings-data.js'
 import { home } from './library.js'
 import { Editor } from './editor.js'
 import { report } from './ui.js'
+import { registerOffline } from './install.js'
+import { watchStorage } from './storage-view.js'
+import { startLock } from './library-lock.js'
 
 const root = document.getElementById('app')
 let editor
@@ -22,18 +28,34 @@ async function launch(info, doc, assets, create = false) {
 }
 
 window.addEventListener('beforeunload', event => {
-  if (editor?.dirty) {
+  if (editor?.dirty || editor?.tool) {
     event.preventDefault()
     event.returnValue = true
   }
 })
-initialize()
-applyAppearance()
 usePalettes(chooseSaved)
-connect().then(expire).then(() => {
+window.addEventListener('preferencesreverted',applyAppearance)
+async function start() {
+  registerOffline()
+  await connect()
+  startLock()
+  await expire().catch(error => report(error,'Couldn’t clean up Recently Deleted.'))
+  initialize()
+  discardOldExports().catch(() => console.warn('Couldn’t check temporary backups.'))
+  const manage=() => storage(!!editor)
+  warnings(manage)
+  watchStorage(manage)
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden && editor?.dirty && !editor.saving) editor.save().catch(report)
+  })
+  window.addEventListener('capacitysaved',() => {
+    if (editor?.dirty) editor.save().catch(report)
+  })
+  applyAppearance()
   const initial = prefs.home === 'Last opened' ? readLocal('tab') : prefs.home
   return home(root, launch, initial === 'Collections' ? initial : 'Projects', null, true)
-}).catch(error => {
+}
+start().catch(error => {
   root.textContent = 'Couldn’t open the library. Check site storage and reload.'
   report(error)
 })

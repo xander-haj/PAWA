@@ -142,6 +142,7 @@ export class Renderer {
     if (cached) return cached.box
     const box = raster(item, this.assets, edge)
     const size = box.image.width * box.image.height * 4
+    if (size>48_000_000) return box
     while (this.cache.size && this.bytes + size > 48_000_000) {
       const oldest = this.cache.keys().next().value
       this.bytes -= this.cache.get(oldest).size

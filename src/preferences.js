@@ -1,3 +1,4 @@
+import { setting, remember, saveSettings } from './library-db.js'
 import { validSize } from './model.js'
 import { report, UserError } from './ui.js'
 
@@ -30,26 +31,27 @@ const defaults = {
   resume: false, names: true, dimensions: true, dates: true, confirm: true,
   order: structuredClone(toolGroups), favorites: { Canvas: [], Photo: [], Text: [] }, styles: [], lastStyle: null
 }
-const key = 'freestyle:preferences:' + new URL('.', location.href).pathname
 export const prefs = structuredClone(defaults)
 export const hexColor = s => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s)
 const label = s => typeof s === 'string' && s.trim() && s.length <= 256
 const within = (n, min, max) => Number.isFinite(n) && n >= min && n <= max
 export function validStyle(c) {
-  return c && label(c.font) && [c.fill,c.stroke,c.shadow,c.marker].every(hexColor) &&
+  return c && label(c.font) && (c.deviceFont==null || label(c.deviceFont)) && [c.fill,c.stroke,c.shadow,c.marker].every(hexColor) &&
     choices.alignment.includes(c.alignment) && typeof c.highlight === 'boolean' &&
     within(c.width,0,12) && within(c.opacity,0,1) && within(c.blur,0,20) && within(c.x,-30,30) &&
     within(c.y,-30,30) && within(c.tracking,-15,50) && within(c.spacing,0,100) &&
     within(c.curve,-1,1) && within(c.bend,-1,1)
 }
-function validate(values) {
+export function validate(values) {
   const invalid = () => { throw new UserError('Invalid Freestyle preferences.') }
   if (!values || typeof values !== 'object') invalid()
   const next = {}
+  if (values.styles?.length>4096 || values.presets?.length>4096) invalid()
   for (const [k, base] of Object.entries(defaults)) {
     const v = values[k]
     if (typeof v !== typeof base || (choices[k] && !choices[k].includes(v))) invalid()
-    if (typeof base === 'string' && (base.startsWith('#') ? !hexColor(v) : !label(v))) invalid()
+    if (typeof base === 'string' && (base.startsWith('#') ? !hexColor(v) :
+        k==='pattern' ? typeof v!=='string' || !v.trim() || v.length>400 : !label(v))) invalid()
     if (typeof base === 'boolean' || typeof base === 'string' || typeof base === 'number') next[k] = v
   }
   if (!validSize(next.w) || !validSize(next.h) || !within(next.quality,1,100) || next.prefix.length > 80 ||
@@ -69,36 +71,41 @@ function validate(values) {
       (k === 'styles' ? validStyle(item.style) : validSize(item.w) && validSize(item.h)))) invalid()
     next[k] = values[k]
   }
+  for (const key of ['marker','highlight','curve','bend','tracking','spacing','deviceFont']) {
+    if (Object.hasOwn(values,key)) next[key] = values[key]
+  }
+  if (!validStyle({marker:'#ffff00',highlight:false,curve:0,bend:0,tracking:0,spacing:0,...next})) invalid()
+  if (next.deviceFont!=null && !label(next.deviceFont)) invalid()
   if (values.lastStyle !== null && !validStyle(values.lastStyle)) invalid()
   next.lastStyle = values.lastStyle
   return next
 }
-export function readLocal(name, fallback) {
-  try { return JSON.parse(localStorage.getItem(key + name)) ?? fallback }
-  catch { return fallback }
-}
-let warned = false
-export function writeLocal(name, value) {
-  try { localStorage.setItem(key + name, JSON.stringify(value)) }
-  catch {
-    if (!warned) report(new UserError('Storage unavailable. Changes may only last for this session.'))
-    warned = true
-    return false
-  }
-  return true
-}
+export const readLocal = setting
+export const writeLocal = remember
+
 export function set(values) {
-  Object.assign(prefs, values)
-  // A different tab can still be holding an older accent when saving its size or text defaults.
-  const saved = Object.hasOwn(values,'accent') ? null : readLocal('',null)
-  writeLocal('', hexColor(saved?.accent) ? { ...prefs, accent:saved.accent } : prefs)
+  const saved = readLocal('',null)
+  const next = { ...prefs,...values }
+  if (Object.hasOwn(values,'font') && !Object.hasOwn(values,'deviceFont')) {
+    delete next.deviceFont
+    delete prefs.deviceFont
+  }
+  if (!Object.hasOwn(values,'accent') && hexColor(saved?.accent)) next.accent = saved.accent
+  Object.assign(prefs,values)
+  saveSettings({ '':next }).catch(error => {
+    Object.assign(prefs,readLocal('',defaults))
+    window.dispatchEvent(new Event('preferencesreverted'))
+    report(error)
+  })
 }
-export function importSettings(values) {
+export async function importSettings(values, palettes) {
   const next = validate(values)
-  if (!writeLocal('', next)) throw new UserError('Couldn’t store these preferences.')
-  Object.assign(prefs, next)
+  await saveSettings({ '':next,sets:palettes,export:null,size:null })
+  for (const key of Object.keys(prefs)) if (!Object.hasOwn(next,key)) delete prefs[key]
+  Object.assign(prefs,next)
 }
 export function reset() {
+  for (const key of Object.keys(prefs)) if (!Object.hasOwn(defaults,key)) delete prefs[key]
   set(structuredClone(defaults))
   writeLocal('size', null)
   writeLocal('last', null)
