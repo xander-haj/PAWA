@@ -3,7 +3,7 @@ import { raw, source, oriented } from './geometry.js'
 import { clamp, copy, encode, long, unit } from './pixels.js'
 import { id, dimensions, geometry, insert, insertPhotos, layer, page, place } from './model.js'
 import { button, busy, choices, color, el, input, modal, note, options, range, strip, toggle } from './ui.js'
-import { pickImages, thumbnail } from './media.js'
+import { decode, pickImages, thumbnail } from './media.js'
 import { add, all } from './storage.js'
 import { sizes } from './library.js'
 import { effects } from './effects.js'
@@ -154,12 +154,8 @@ export async function stickers(e) {
       if (category !== 'All' && category !== item.category) continue
       if (!(item.name + ' ' + item.category).toLocaleLowerCase().includes(query)) continue
       const b = button(item.name, () => busy('Adding sticker…', async () => {
-        const image = item.spec ? shapeImage(item.spec, 1024) : await createImageBitmap(item.blob)
-        e.edit(doc => {
-          // Keep the original PNG for autosave because ImageBitmap has no toBlob().
-          const asset = e.assets.put(image, id(), item.blob)
-          insert(doc, layer('Sticker', asset))
-        })
+        const image = item.spec ? shapeImage(item.spec, 1024) : await decode(item.blob)
+        e.edit(doc => insert(doc, layer('Sticker', e.assets.put(image))))
         m.close()
       }), 'sticker')
       b.prepend(item.spec ? shapeImage(item.spec, 180) : thumbnail(item.thumb))

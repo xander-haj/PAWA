@@ -1,5 +1,5 @@
 import { assetsOf, budget, id, validate } from './model.js'
-import { encode } from './pixels.js'
+import { copy, encode } from './pixels.js'
 import { UserError } from './ui.js'
 
 let database
@@ -124,7 +124,8 @@ export class Assets {
     const pending = [...assetsOf(doc)].map(key => [key, this.image(key), this.blobs.get(key)])
     const blobs = new Map()
     for (const [key, image, saved] of pending) {
-      const blob = saved || await encode(image)
+      // Only canvases support toBlob. Keep the live bitmap available for rendering and undo.
+      const blob = saved || await encode(image instanceof HTMLCanvasElement ? image : copy(image))
       if (this.images.has(key)) this.blobs.set(key, blob)
       blobs.set(key, blob)
     }
