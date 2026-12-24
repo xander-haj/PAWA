@@ -80,7 +80,12 @@ export async function home(root, launch, section = 'Projects', album = null) {
   const items = album ? [] : await all(projects ? 'projects' : 'albums')
   if (root.libraryRequest !== request) return
   const show = (tab = section, source) => home(root, launch, tab, source)
-  const brand = el('div', 'brand', icon('Projects'), 'Freestyle')
+  const appIcon = el('img')
+  appIcon.src = new URL('./app-icon.svg', import.meta.url)
+  appIcon.alt = ''
+  appIcon.width = appIcon.height = 32
+  appIcon.style.borderRadius = '7px'
+  const brand = el('div', 'brand', appIcon, 'Freestyle')
   const tabs = el('nav', 'tabs', ...['Projects', 'Collections'].map(tab =>
     selected(button(tab, () => show(tab), '', tab), tab === section)))
   const title = el('h1', '', album?.title ?? section)

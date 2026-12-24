@@ -11,7 +11,7 @@
   justify-content: space-between;
   gap: 2px;
 }
-.bar .row { gap: 0; }
+.bar .row { gap: 0; flex: none; }
 .bar button { background: transparent; font-size: 1rem; padding-inline: 8px; }
 .bar strong { overflow-wrap: anywhere; text-align: center; }
 .desk {
@@ -30,10 +30,13 @@
 .paper, .overlay {
   position: relative;
   grid-area: 1 / 1;
-  width: max(1px, min(100cqw - var(--inset), (100cqh - var(--inset)) * var(--aspect)));
+  --fit-width: max(1px, min(100cqw - var(--inset), (100cqh - var(--inset)) * var(--aspect)));
+  --fit-height: max(1px, min(100cqh - var(--inset), (100cqw - var(--inset)) / var(--aspect)));
+  width: calc(var(--fit-width) * var(--zoom, 1));
+  height: calc(var(--fit-height) * var(--zoom, 1));
+  translate: var(--pan-x, 0%) var(--pan-y, 0%);
   aspect-ratio: var(--aspect);
   min-height: 1px;
-  height: max(1px, min(100cqh - var(--inset), (100cqw - var(--inset)) / var(--aspect)));
 }
 .paper { box-shadow: 0 5px 24px #0003; }
 .checker { background: repeating-conic-gradient(#424242 0 25%,#656565 0 50%) center / 20px 20px; }
@@ -61,6 +64,29 @@
 .guide { position: absolute; border-color: var(--accent); filter: drop-shadow(0 0 1px #000); }
 .guide.x { height: 100%; border-left: 2px dotted var(--accent); }
 .guide.y { width: 100%; border-top: 2px dotted var(--accent); }
+.guide.angle { border-top: 2px dotted var(--accent); transform-origin: center; }
+.bar .snap-toggle { color: #959399; border-color: transparent; }
+.bar .snap-toggle[aria-pressed=true] { color: var(--accent); }
+.align-center {
+  position: relative;
+  width: 2px;
+  height: 9px;
+  margin: 0 9px 13px;
+  background: currentColor;
+  border-radius: 1px;
+  box-shadow: 0 13px currentColor;
+}
+.align-center::before, .align-center::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  width: 7px;
+  height: 12px;
+  clip-path: path("M0 1.5 Q0 0 1.5 .5 L6.5 5.5 Q7 6 6.5 6.5 L1.5 11.5 Q0 12 0 10.5 Z");
+  background: currentColor;
+}
+.align-center::before { right: 4px; }
+.align-center::after { left: 4px; transform: scaleX(-1); }
 .guide.snap { border-style: solid; border-width: 1px; }
 .panel {
   padding: 4px 12px;
@@ -117,19 +143,101 @@
   font-size: 0.88rem;
 }
 .knob output { text-align: end; font-weight: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
-.swatch::before {
+.text-palette { display: grid; gap: 2px; justify-items: center; }
+.text-palette > button { background: transparent; }
+.color-dots {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+}
+.color-dots > button { flex: none; }
+.color-dots .strip { gap: 0; padding: 0; }
+.swatch::before, .color-wheel::before {
   content: '';
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
   border-radius: 50%;
   border: 1px solid #ffffff60;
   background: var(--fill);
 }
-button.swatch { border-radius: 50%; padding: 6px; }
+button.swatch, button.color-wheel { border-radius: 50%; padding: 5px; }
+button.swatch[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--accent); }
+.color-wheel::before {
+  width: 32px;
+  height: 32px;
+  border: 5px solid transparent;
+  background: linear-gradient(var(--fill),var(--fill)) padding-box,
+    conic-gradient(red,yellow,lime,cyan,blue,magenta,red) border-box;
+}
+.text-color-picker .tabs { grid-template-columns: 1fr 1.45fr 1fr 0.85fr; }
+.text-color-picker .tabs button { font-size: 0.86rem; padding-inline: 2px; }
+.text-color-picker .body { grid-template-rows: auto minmax(0, 1fr); }
+.picker-content {
+  height: min(72vw, 360px, 48dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.text-color-picker footer { border-top: 1px solid var(--line); flex-wrap: wrap; }
+.color-sample {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid #ffffff60;
+}
+.color-code { font-family: monospace; }
+.saved-colors { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.color-set { display: flex; flex-wrap: wrap; }
+.color-table {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-inline: auto;
+  max-width: 432px;
+}
+.color-table button.tile-color {
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+}
+.tile-color[aria-pressed=true] { box-shadow: inset 0 0 0 2px white, inset 0 0 0 4px black; }
+.color-spectrum {
+  position: relative;
+  margin: 14px;
+  height: calc(100% - 28px);
+  min-height: 100px;
+  border-radius: 10px;
+  background: linear-gradient(white, #fff0 50%, #0000 50%, black),
+    linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+  touch-action: none;
+  cursor: crosshair;
+}
+.color-marker {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 3px solid white;
+  box-shadow: 0 1px 4px #0009;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
 button.example { background: white; }
 button.example canvas { width: 100%; height: 56px; object-fit: contain; }
 button.sample { padding: 5px; background: transparent; flex-direction: column; font-size: 0.76rem; }
 .sample canvas { width: 68px; height: 54px; object-fit: cover; border-radius: 6px; }
+.desk:has(.writing), .writing {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+  touch-action: auto;
+}
 .writing {
   position: absolute;
   inset: 0;
@@ -141,8 +249,6 @@ button.sample { padding: 5px; background: transparent; flex-direction: column; f
   height: 100%;
   padding: max(10px, 33cqh - 20px) 20px 12px;
   caret-color: var(--accent);
-  user-select: text;
-  touch-action: pan-y;
 }
 .writing.light { background: #ffffffe0; }
 .writing::placeholder { color: #fff9; }
@@ -183,8 +289,9 @@ summary { padding: 12px 0; color: var(--muted); }
   .desk { --inset: 60px; }
 }
 @media (max-width: 350px) {
-  .bar button { padding-inline: 4px; font-size: 0.9rem; }
+  .bar button { padding-inline: 2px; font-size: 0.9rem; }
   .bar { padding-inline: 3px; }
+  .bar .only { min-width: min(44px, 13vw); }
   .editing .panel { padding-inline: 10px; }
 }
 @media (max-height: 350px) {

@@ -1,4 +1,4 @@
-import { canvas, clamp, context, read, rgb, unit } from './pixels.js'
+import { canvas, clamp, context, morphology, read, rgb, unit } from './pixels.js'
 import { oil, soften, spatial } from './blur.js'
 import { overlay, overlays } from './overlays.js'
 
@@ -13,6 +13,7 @@ export const groups = {
   Overlays: overlays,
   'Remove Color': ['Remove White', 'Remove Black', 'Green Screen', 'Remove Color', 'Replace Color']
 }
+export const removesColor = name => name === 'Green Screen' || name.startsWith('Remove ')
 export function effect(name, amount = 0.35) {
   return {
     name, strength: 1, amount, x: 0.5, y: 0.5, hue: 0, saturation: 0, lightness: 0,
@@ -32,6 +33,8 @@ function adjust(image, fx, radius) {
   const target = { 'Remove White': '#ffffff', 'Remove Black': '#000000', 'Green Screen': '#00ff00' }[name]
   const first = rgb(target || fx.first).map(n => n/255), second = rgb(fx.second).map(n => n/255)
   const pixels = read(image), data = pixels.data
+  const removing = removesColor(name)
+  const shifting = removing && fx.shiftEdge
   const lines = ['Sketch', 'Pencil', 'Cartoon', 'Line Art', 'Comic'].includes(name)
   const src = lines || name === 'Glitch' ? data.slice() : null
   const radii = { Clarity: unit(image)*0.02, Sharpness: 1, Smart: 2, Glow: radius,
@@ -52,9 +55,9 @@ function adjust(image, fx, radius) {
     const x = i/4 % w, y = Math.floor(i/4/w)
     const dist = key ? Math.sqrt((r-first[0])**2 + (g-first[1])**2 + (b-first[2])**2) : 0
     const t = clamp((tolerance-dist)/Math.max(0.02, tolerance*0.25) + 0.5)
-    if (name === 'Green Screen' || name.startsWith('Remove ')) {
+    if (removing) {
       const excess = name === 'Green Screen' ? clamp((g-Math.max(r,b)-(1-tolerance)*0.36)*10) : 0
-      data[i+3] *= 1 - Math.max(t, excess)
+      data[i+3] = (shifting ? 255 : data[i+3]) * (1 - Math.max(t, excess))
       continue
     }
     if (name === 'Glitch') {
@@ -123,6 +126,17 @@ function adjust(image, fx, radius) {
   }
   const result = canvas(w,h)
   context(result).putImageData(pixels, 0, 0)
+  if (shifting) {
+    // Morph key coverage separately so restored edges use original RGB and never exceed source alpha.
+    const radius = Math.max(1, Math.round(Math.abs(fx.shiftEdge)*unit(image)/100))
+    const matte = morphology(result, Math.sign(fx.shiftEdge)*radius)
+    const ctx = context(result)
+    ctx.clearRect(0, 0, w, h)
+    ctx.drawImage(image, 0, 0)
+    ctx.globalCompositeOperation = 'destination-in'
+    ctx.drawImage(matte, 0, 0)
+    ctx.globalCompositeOperation = 'source-over'
+  }
   return result
 }
 

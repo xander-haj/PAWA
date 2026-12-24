@@ -87,6 +87,7 @@ export function validate(doc) {
     if (!Array.isArray(item.effects)) invalid()
     for (const fx of item.effects) {
       if (!(Math.abs(fx.amount) <= 1 && fx.strength >= 0 && fx.strength <= 1)) invalid()
+      if (fx.shiftEdge !== undefined && (!Number.isFinite(fx.shiftEdge) || Math.abs(fx.shiftEdge) > 3)) invalid()
     }
   }
 }

@@ -119,12 +119,13 @@ export function dock(e) {
     if (l.locked) names = ['Unlock', 'Layers']
   }
   if (e.family) names = ['Back', ...families[e.family]]
-  return strip(...names.map(name => {
+  const tools = strip(...names.map(name => {
     const cls = ['Delete', 'Clear Canvas'].includes(name) ? 'danger' : name === 'Add Photo' ? 'accent' : ''
     const b = button(name, () => command(e, name), 'tool ' + cls, name)
     if (arrange.includes(name)) b.disabled = !allowed(e.doc, l, name)
     return b
   }))
+  return tools
 }
 
 export function command(e, name) {

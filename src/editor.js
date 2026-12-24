@@ -7,6 +7,8 @@ import { dock, layers, command } from './layers.js'
 import { gestures } from './gestures.js'
 
 export class Editor {
+  viewport = { scale: 1, x: 0, y: 0 }
+  alignmentEnabled = true
   past = []
   future = []
   panels = []
@@ -22,6 +24,21 @@ export class Editor {
   constructor(root, info, doc, assets, close) {
     Object.assign(this, { root, info, doc, assets, close })
     this.renderer = new Renderer(assets)
+    this.alignmentKey = 'freestyle:alignment:' + new URL('.', location.href).pathname
+    try {
+      this.alignmentEnabled = localStorage.getItem(this.alignmentKey) !== 'off'
+    } catch {
+      // A restricted browser can still keep the preference for this editor session.
+      this.alignmentEnabled = true
+    }
+  }
+  setAlignment(enabled) {
+    this.alignmentEnabled = enabled
+    try {
+      localStorage.setItem(this.alignmentKey, enabled ? 'on' : 'off')
+    } catch {
+      console.warn('Alignment preference applies to this session only.')
+    }
   }
   get tool() { return this.panels.at(-1) }
   get item() { return selectedLayer(this.doc) }
@@ -166,12 +183,18 @@ export class Editor {
     const redo = action('Redo', () => this.history(this.future, this.past))
     undo.disabled = !this.past.length
     redo.disabled = !this.future.length
+    const snap = button('Snap, guides & haptics', () => {
+      this.setAlignment(!this.alignmentEnabled)
+      selected(snap, this.alignmentEnabled)
+    }, 'only snap-toggle')
+    snap.append(el('span', 'align-center'))
+    selected(snap, this.alignmentEnabled)
     const list = selected(action('Layers', () => command(this, 'Layers')), !!this.list)
     list.disabled = !this.doc.layers.length && !this.list
     const download = action('Download', () => this.download())
     download.disabled = !this.doc.layers.length && this.doc.background.kind === 'White'
     const finish = button(this.item ? 'Apply' : 'Finish', () => this.select(null), 'accent')
-    this.header.replaceChildren(home, row(undo, redo, list, download), finish)
+    this.header.replaceChildren(home, row(undo, redo, snap, list, download), finish)
     this.panel.replaceChildren(this.list ? layers(this) : dock(this))
   }
   download() {

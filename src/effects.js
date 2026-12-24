@@ -1,4 +1,4 @@
-import { groups, effect, filter } from './filters.js'
+import { groups, effect, filter, removesColor } from './filters.js'
 import { baseImage } from './render.js'
 import { selectedLayer } from './model.js'
 import { copy } from './pixels.js'
@@ -99,6 +99,11 @@ export function effects(e, group, shortcut, backdrop) {
     }
     if (groups['Remove Color'].includes(name) || ['Selective Color','Color Splash'].includes(name)) {
       nodes.push(knob('Tolerance','tolerance',0.01))
+    }
+    if (removesColor(name)) {
+      const edge = slider('Shift Edge', fx.shiftEdge ?? 0, -3, 3, v => { fx.shiftEdge = v })
+      edge.title = 'Negative values trim the fringe. Positive values restore the edge.'
+      nodes.push(edge)
     }
     if (['Lens Flare','Light Mask','Light Leak','Focal Zoom','Pixelate','Tilt Shift'].includes(name)) {
       if (name !== 'Tilt Shift') nodes.push(knob('Center X','x'))

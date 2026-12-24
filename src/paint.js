@@ -33,10 +33,12 @@ function pad(e, settings, mode, anchor, finish) {
     if (!points.length) return
     const size = unit(image)*settings.size/100
     ctx.lineCap = ctx.lineJoin = 'round'
-    ctx.lineWidth = mode() === 'Freehand' ? 2*scale : Math.max(1,size)
+    const outline = mode() === 'Freehand'
+    ctx.lineWidth = outline ? 2*scale : Math.max(1,size)
     ctx.strokeStyle = mode() === 'Erase' ? '#ff6ed1' : settings.color
     ctx.globalAlpha = 0.58
     ctx.stroke(pathOf(points))
+    if (outline) return
     const last = points.at(-1)
     ctx.lineWidth = scale
     ctx.globalAlpha = 1
@@ -196,7 +198,8 @@ export function mask(e, initial, selective) {
   function controls() {
     const undo = button('Undo', () => { alpha = history.pop(); e.controls() })
     undo.disabled = !history.length
-    const nodes = [choices(['Erase','Restore','Freehand','Shape','Photo'],mode,v => { mode = v; e.controls() }),
+    const modes = ['Erase','Restore','Freehand','Shape','Photo']
+    const nodes = [choices(modes,mode,v => { mode = v; e.controls() }),
       strip(undo, button('Hide All', () => replace(canvas(w,h))), button('Show All', () => replace(solid())),
         button('Invert', () => {
           const result = solid(), ctx = context(result)
@@ -223,7 +226,9 @@ export function mask(e, initial, selective) {
   }
   e.open({
     title: selective ? 'Effect Mask' : 'Cutout & Mask', controls,
-    mount() { render = pad(e,settings,() => mode,() => null,finish) },
+    mount() {
+      render = pad(e,settings,() => mode,() => null,finish)
+    },
     preview() {
       const result = copy(image), ctx = context(result)
       ctx.globalCompositeOperation = 'destination-in'
@@ -241,7 +246,8 @@ export function mask(e, initial, selective) {
       } else {
         e.edit((doc,item) => {
           item.mask = e.assets.put(result)
-          if (!item.caption && (item.bounds || ['Shape','Freehand'].includes(initial))) trim(item,result,page(doc))
+          const crop = initial === 'Shape' || initial === 'Freehand'
+          if (!item.caption && (item.bounds || crop)) trim(item,result,page(doc))
         })
       }
     }

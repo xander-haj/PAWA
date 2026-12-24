@@ -2,21 +2,11 @@ import { caption, layout, renderText } from './text.js'
 import { fonts, importFont } from './media.js'
 import { clamp, rgb } from './pixels.js'
 import { insert, layer, page, selectedLayer } from './model.js'
-import { button, choices, color, el, input, options, range, row, selected, strip, toggle } from './ui.js'
+import { button, choices, el, input, options, range, row, toggle } from './ui.js'
+import { textPalette } from './text-palette.js'
 
 export const typeTabs = ['Font', 'Color', 'Stroke', 'Shadow', 'Size', 'Spacing', 'Highlight', 'Curve', 'Styles']
 const alignment = ['Left', 'Center', 'Right']
-const paletteColors = {
-  White: '#ffffff', Black: '#000000', Gray: '#abb1c0', Pink: '#ff66bc', Red: '#ff364c', Orange: '#ff8426',
-  Yellow: '#ffe130', Lime: '#b8f45a', Green: '#16c783', Aqua: '#35e6dc', Blue: '#438cff', Purple: '#9f69ff'
-}
-function palette(c, change) {
-  return strip(...Object.entries(paletteColors).map(([label, value]) => {
-    const b = selected(button(label, () => change(value), 'only swatch'), c.fill === value)
-    b.style.setProperty('--fill', value)
-    return b
-  }))
-}
 function update(item, c, original, size, doc) {
   item.caption = structuredClone(c)
   const box = layout(c)
@@ -48,7 +38,32 @@ export function textEntry(e, existing) {
     e.accept.disabled = !c.text.trim() || c.text.length > 1024
   }
   field.oninput = sync
-  const change = value => { c.fill = value; sync(); e.controls() }
+  function paste(text) {
+    const start = field.selectionStart, end = field.selectionEnd
+    const room = field.maxLength - field.value.length + end - start
+    let value = text.replace(/\r\n?/g, '\n')
+    if (value.length > room) {
+      const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+      let limit = 0
+      for (const { segment } of segments.segment(value)) {
+        if (limit + segment.length > room) break
+        limit += segment.length
+      }
+      value = value.slice(0, limit)
+    }
+    if (!value) return
+    field.focus({ preventScroll: true })
+    field.setRangeText(value, start, end, 'end')
+    sync()
+  }
+  // Keep native paste and its undo history for ordinary edits, even without clipboard-read access.
+  field.onpaste = event => {
+    const text = event.clipboardData?.getData('text/plain')
+    if (!text || field.value.length + text.length - (field.selectionEnd-field.selectionStart) <= field.maxLength) return
+    event.preventDefault()
+    paste(text)
+  }
+  const change = value => { c.fill = value; sync() }
   e.open({
     title: existing ? 'Edit Text' : 'Text', label: existing ? 'Save' : 'Add',
     mount() {
@@ -59,7 +74,7 @@ export function textEntry(e, existing) {
     },
     controls: () => [
       choices(alignment, c.alignment, value => { c.alignment = value; sync(); e.controls() }),
-      palette(c, change), color('Text Color', c.fill, value => { c.fill = value; sync() })
+      textPalette('Text Color', c.fill, change, true)
     ],
     preview() {
       e.show(e.renderer.draw({ ...doc, layers: doc.layers.filter(l => l.id !== existing?.id) }, e.edge))
@@ -88,7 +103,7 @@ export function format(e, tab) {
   let c = structuredClone(item.caption), size
   const set = key => value => { c[key] = value; e.preview() }
   const knob = (title, key, min, max) => range(title, c[key], min, max, set(key))
-  const ink = (title, key) => color(title, c[key], set(key))
+  const ink = (title, key) => textPalette(title, c[key], set(key))
   function controls() {
     const nodes = [choices(typeTabs, tab, name => { tab = name; e.controls() })]
     if (tab === 'Font') {
@@ -101,7 +116,7 @@ export function format(e, tab) {
       }
       nodes.push(button('Import Font from Files', () => importFont(select), 'wide', 'Files'), grid)
     }
-    if (tab === 'Color') nodes.push(palette(c, v => { c.fill = v; e.controls() }), ink('Text Color', 'fill'))
+    if (tab === 'Color') nodes.push(ink('Text Color', 'fill'))
     if (tab === 'Stroke') nodes.push(ink('Stroke Color', 'stroke'), knob('Width', 'width', 0, 12))
     if (tab === 'Shadow') nodes.push(ink('Shadow Color', 'shadow'), knob('Opacity', 'opacity', 0, 1),
       knob('Blur', 'blur', 0, 20), knob('Horizontal', 'x', -30, 30), knob('Vertical', 'y', -30, 30))
@@ -117,7 +132,9 @@ export function format(e, tab) {
     }
     if (tab === 'Spacing') nodes.push(options('Alignment', alignment, c.alignment, set('alignment')),
       knob('Letters', 'tracking', -15, 50), knob('Lines', 'spacing', 0, 100))
-    if (tab === 'Highlight') nodes.push(toggle('Highlight', c.highlight, set('highlight')), ink('Background', 'marker'))
+    if (tab === 'Highlight') {
+      nodes.push(toggle('Highlight', c.highlight, set('highlight')), ink('Highlight Color', 'marker'))
+    }
     if (tab === 'Curve') nodes.push(knob('Curve', 'curve', -1, 1), knob('Bend', 'bend', -1, 1))
     if (tab === 'Styles') {
       const grid = el('div', 'presets')
