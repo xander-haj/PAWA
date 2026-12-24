@@ -155,7 +155,11 @@ export async function stickers(e) {
       if (!(item.name + ' ' + item.category).toLocaleLowerCase().includes(query)) continue
       const b = button(item.name, () => busy('Adding sticker…', async () => {
         const image = item.spec ? shapeImage(item.spec, 1024) : await createImageBitmap(item.blob)
-        e.edit(doc => insert(doc, layer('Sticker', e.assets.put(image))))
+        e.edit(doc => {
+          // Keep the original PNG for autosave because ImageBitmap has no toBlob().
+          const asset = e.assets.put(image, id(), item.blob)
+          insert(doc, layer('Sticker', asset))
+        })
         m.close()
       }), 'sticker')
       b.prepend(item.spec ? shapeImage(item.spec, 180) : thumbnail(item.thumb))
