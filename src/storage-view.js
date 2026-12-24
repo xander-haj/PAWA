@@ -12,26 +12,24 @@ const metric=(title,value) => row(el('strong','',title),el('span','quantity',val
 
 function disclosure() {
   const m=page('Browser vs local data')
+  const list=(...items) => el('ul','storage-items',...items.map(item => el('li','',item)))
   m.body.append(
-    note('Both use space on your device. What matters is who manages the copy.'),
-    el('h3','','In this browser or installed web app'),
-    el('p','','Clearing Freestyle’s site data can erase the entire library, including encrypted projects.'),
-    note('IndexedDB holds editable projects, layers, photos, masks, thumbnails, Recently Deleted, collections, '+
-      'stickers, imported fonts, palettes, presets, preferences, backup dates and export counters.'),
-    note('Older versions may also leave preferences, recent colors or the last project ID in local storage.'),
-    note('The offline cache holds app files. Temporary backup downloads can also use browser-managed space. '+
-      'Unapplied edits and undo history stay in memory and can be lost when the window closes.'),
-    note('Clearing only browsing history or cached images and files normally keeps IndexedDB. '+
-      'Some browsers combine history and website data in one action. Check the selected categories.'),
-    note('Removing offline files can require another download. Persistent storage cannot prevent manual deletion. '+
-      'The installed app may share site data with the browser.'),
-    el('h3','','Separate files on your device'),
-    el('p','','Clearing site data leaves original photos and fonts, downloaded images, preferences and backup files '+
-      'you saved outside the browser’s site storage.'),
-    note('PNG and JPEG exports have no editable layers. Use Export All Data and check the saved file before clearing site data.'),
-    el('h3','','GitHub Pages'),
-    note('GitHub receives ordinary requests for the app and updates, including your IP address. '+
-      'Freestyle keeps your library on this device. GitHub has no copy to restore.'))
+    el('h3','','Browser storage · lost if you clear site data'),
+    list(
+      'Projects and collections',
+      'Imported media and saved assets',
+      'Settings and presets',
+      'Offline and temporary app files'
+    ),
+    el('h3','','Files on your device · kept after clearing site data'),
+    list(
+      'Original files',
+      'Exported images and settings',
+      'Downloaded backups'
+    ),
+    note('Clearing only the cache normally keeps your projects.'),
+    el('details','',el('summary','','GitHub Pages privacy'),
+      note('GitHub receives your IP address when you load or update Freestyle. Your projects stay on your device.')))
   m.foot.append(button('Done',m.close,'primary'))
 }
 
