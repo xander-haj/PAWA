@@ -143,7 +143,7 @@ export async function home(root, launch, section = 'Projects', album = null) {
       const b = button('', () => projects ? open(item) : show(section, item), 'tile')
       const image = item.thumb || item.cover
       const count = item.photos?.length
-      b.append(el('div', 'preview', image ? thumbnail(image) : icon('Collections')), el('strong', '', item.title),
+      b.append(el('div', 'preview', image ? thumbnail(image) : icon('Collection Cover')), el('strong', '', item.title),
         note(projects ? dimensions(item.w, item.h) : count.toLocaleString() + (count === 1 ? ' photo' : ' photos')))
       const wrap = el('article', '', b)
       if (projects) {

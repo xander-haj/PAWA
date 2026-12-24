@@ -1,22 +1,23 @@
-// Imported by the build as well as the browser. Only the referenced Lucide SVGs ship.
+// Shared by the browser and the build. Each value names a bundled SVG mask.
 export const icons = {
-  Home: 'house', Undo: 'undo-2', Redo: 'redo-2', Layers: 'layers', Download: 'download',
-  Add: 'plus', 'Add Photo': 'image-plus', Tools: 'sliders-horizontal', Effects: 'wand-sparkles',
-  Text: 'type', Shape: 'shapes', Sticker: 'sticker', Draw: 'paintbrush', Background: 'palette',
+  Home: 'home', Undo: 'undo', Redo: 'redo', Layers: 'layers', Download: 'export',
+  Add: 'plus', 'Add Photo': 'photo-plus', Tools: 'sliders-horizontal', Effects: 'wand-sparkles',
+  Text: 'text-format', Shape: 'square-circle', Sticker: 'smile', Draw: 'brush', Background: 'checker',
   Collage: 'layout-grid', 'Clear Canvas': 'trash-2', Back: 'chevron-left', Close: 'x',
-  Crop: 'crop', Adjust: 'sliders-horizontal', Resize: 'expand', Curves: 'chart-spline',
-  Blur: 'droplets', 'Tilt Shift': 'focus', Motion: 'wind', 'Edit Text': 'square-pen',
-  Font: 'type', Color: 'palette', Stroke: 'pen-tool', Shadow: 'copy', Size: 'scaling',
-  Spacing: 'move-horizontal', Highlight: 'highlighter', Curve: 'waves', Styles: 'type',
-  Opacity: 'contrast', Blend: 'blend', Eraser: 'eraser', Mask: 'scan', 'Save Sticker': 'badge-plus',
-  Layer: 'layers-2', Recolor: 'pipette', Cutout: 'scissors', Style: 'paint-bucket',
-  Transform: 'rotate-cw', Perspective: 'box', Enlarge: 'maximize-2', Overlay: 'images',
-  Retouch: 'bandage', Restore: 'brush', 'Free Crop': 'lasso', 'Shape Crop': 'shapes',
-  'Photo Mask': 'image', 'Remove Color': 'pipette', 'Photo Overlay': 'image-plus', Overlays: 'sparkles',
-  Outline: 'square-dashed', Border: 'square', Corners: 'radius', Duplicate: 'copy-plus',
-  'Move Up': 'arrow-up', 'Move Down': 'arrow-down', Lock: 'lock', Unlock: 'lock-open',
-  Hide: 'eye-off', Show: 'eye', 'Merge Down': 'combine', Delete: 'trash-2', More: 'ellipsis',
-  Projects: 'layers', Collections: 'images', Apply: 'check', Rotate: 'rotate-cw', Files: 'folder-open'
+  Crop: 'crop', Adjust: 'sliders-horizontal', Resize: 'diagonal', Curves: 'chart',
+  Blur: 'drop', 'Tilt Shift': 'filters', Motion: 'wind', 'Edit Text': 'square-pen',
+  Font: 'text-format', Color: 'palette', Stroke: 'character', Shadow: 'stack', Size: 'text-size',
+  Spacing: 'center-lines', Highlight: 'highlighter', Curve: 'waveform', Styles: 'text-styles',
+  Opacity: 'half-circle', Blend: 'concentric', Eraser: 'eraser', Mask: 'squares', 'Save Sticker': 'save-sticker',
+  Layer: 'layers-2', Recolor: 'pipette', Cutout: 'scissors', Style: 'palette',
+  Transform: 'rotate-object', Perspective: 'skew', Enlarge: 'diagonal', Overlay: 'photo-stack',
+  Retouch: 'bandage', Restore: 'brush', 'Free Crop': 'lasso', 'Shape Crop': 'circle-square',
+  'Photo Mask': 'photo-frame', 'Remove Color': 'pipette', 'Photo Overlay': 'photo-plus', Overlays: 'sparkles',
+  Outline: 'square-dashed', Border: 'inset', Corners: 'rectangle', Duplicate: 'duplicate',
+  'Move Up': 'arrow-up', 'Move Down': 'arrow-down', Lock: 'lock', Unlock: 'lock-open', Locked: 'locked',
+  Hide: 'eye-off', Show: 'eye', 'Merge Down': 'stack', Delete: 'trash-2', More: 'more',
+  Projects: 'layers', Collections: 'collections', Apply: 'check', Rotate: 'clockwise', Files: 'folder',
+  'Import Font': 'font-import', 'Collection Cover': 'photo-stack'
 }
 
 export function el(tag, className = '', ...children) {

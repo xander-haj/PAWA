@@ -71,7 +71,7 @@ export function layers(e) {
     pick.prepend(copy(e.renderer.box(item, 360).image, 80))
     pick.disabled = item.hidden
     pick.setAttribute('aria-pressed', String(item === e.item))
-    const b = label => action(label, () => operate(e, item, label))
+    const b = (label, symbol) => action(label, () => operate(e, item, label), symbol)
     const more = strip()
     more.hidden = true
     for (const name of ['Duplicate', 'Move Up', 'Move Down', 'Merge Down', 'Delete']) {
@@ -79,7 +79,8 @@ export function layers(e) {
       itemButton.disabled = !allowed(e.doc, item, name)
       more.append(itemButton)
     }
-    const line = row(pick, b(item.hidden ? 'Show' : 'Hide'), b(item.locked ? 'Unlock' : 'Lock'),
+    const line = row(pick, b(item.hidden ? 'Show' : 'Hide', item.hidden ? 'Hide' : 'Show'),
+      b(item.locked ? 'Unlock' : 'Lock', item.locked ? 'Locked' : 'Unlock'),
       action('More', () => { more.hidden = !more.hidden }))
     line.draggable = !item.locked
     line.ondragstart = event => event.dataTransfer.setData('text/plain', item.id)

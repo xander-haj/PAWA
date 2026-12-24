@@ -131,7 +131,8 @@ export function gestures(e) {
     outline.style.height = b.h + 'px'
     outline.style.transform = 'translate(-50%,-50%) rotate(' + active.angle + 'rad)'
     for (const [name, pos] of Object.entries(handles(b, active))) {
-      const grip = el('div', 'grip ' + name, name === 'Width' ? null : icon(name))
+      const symbol = name === 'Delete' ? 'Close' : name
+      const grip = el('div', 'grip ' + name, name === 'Width' ? null : icon(symbol))
       position(grip, b.w/2 + pos.x, b.h/2 + pos.y)
       outline.append(grip)
     }

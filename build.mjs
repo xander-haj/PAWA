@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { icons } from './src/ui.js'
+import { symbols, svg } from './tool-icons.mjs'
 
 // Each deployment has a distinct module graph, even under a Pages repository prefix.
 const build = 'assets-' + randomUUID()
@@ -12,7 +13,8 @@ for (const name of await readdir('src')) {
 }
 for (const name of new Set(Object.values(icons))) {
   const path = 'icons/' + name + '.svg'
-  await copyFile(lucide + path, output + '/' + path)
+  if (Object.hasOwn(symbols, name)) await writeFile(output + '/' + path, svg(symbols[name]))
+  else await copyFile(lucide + path, output + '/' + path)
 }
 const license = (await readdir(lucide)).find(name => /^licen[sc]e(\.\w+)?$/i.test(name))
 if (!license) throw new Error('Missing Lucide license')

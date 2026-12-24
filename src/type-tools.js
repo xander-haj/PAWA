@@ -114,7 +114,7 @@ export function format(e, tab) {
         b.style.font = face.replace('100px', '18px')
         grid.append(b)
       }
-      nodes.push(button('Import Font from Files', () => importFont(select), 'wide', 'Files'), grid)
+      nodes.push(button('Import Font from Files', () => importFont(select), 'wide', 'Import Font'), grid)
     }
     if (tab === 'Color') nodes.push(ink('Text Color', 'fill'))
     if (tab === 'Stroke') nodes.push(ink('Stroke Color', 'stroke'), knob('Width', 'width', 0, 12))
