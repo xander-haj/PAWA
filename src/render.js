@@ -128,6 +128,10 @@ export class Renderer {
   cache = new Map()
   bytes = 0
   constructor(assets) { this.assets = assets }
+  clear() {
+    this.cache.clear()
+    this.bytes = 0
+  }
 
   // Geometry, opacity and blending do not change the layer bitmap.
   box(item, edge = 1024) {
@@ -147,9 +151,9 @@ export class Renderer {
     this.bytes += size
     return box
   }
-  draw(doc, edge = Math.max(doc.w, doc.h), flatten = false, full = false) {
+  draw(doc, edge = Math.max(doc.w, doc.h), flatten = false, full = false, outputSize = null) {
     const factor = edge / Math.max(doc.w, doc.h)
-    let image = canvas(doc.w * factor, doc.h * factor)
+    let image = canvas(outputSize?.width ?? doc.w * factor, outputSize?.height ?? doc.h * factor)
     const p = page(doc, image.width, image.height)
     const detail = full ? 4096 : Math.min(1536, Math.max(360, edge))
     background(image, doc.background, this.assets, p, detail)
@@ -161,7 +165,7 @@ export class Renderer {
       const ctx = context(image)
       ctx.save()
       ctx.globalCompositeOperation = 'destination-over'
-      ctx.fillStyle = '#fff'
+      ctx.fillStyle = typeof flatten === 'string' ? flatten : '#fff'
       ctx.fillRect(0, 0, image.width, image.height)
       ctx.restore()
     }

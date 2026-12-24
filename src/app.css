@@ -57,7 +57,7 @@ button {
 button:disabled { opacity: 0.43; cursor: default; }
 button:active:not(:disabled) { background: var(--line); }
 button[aria-pressed=true] {
-  background: #44243c;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   color: var(--accent);
   border-color: var(--accent);
 }
@@ -65,16 +65,16 @@ button.only { min-width: var(--target); padding: 8px; background: transparent; }
 button.wide { width: 100%; justify-content: flex-start; }
 .wide img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; }
 button.primary {
-  color: #200b1a;
-  background: var(--accent);
+  color: var(--on-brand);
+  background: var(--brand);
   font-weight: 710;
   border-radius: 100px;
   padding-inline: 24px;
 }
-button.primary:active:not(:disabled) { background: #f14dbf; }
+button.primary:active:not(:disabled) { background: var(--brand); border-color: var(--on-brand); }
 button.accent { color: var(--accent); }
 button.danger { color: var(--danger); }
-:focus-visible { outline: 3px solid #ffc4eb; outline-offset: -3px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 input:not([type=range],[type=checkbox],[type=color]), select { border-color: var(--line); max-width: 100%; }
 input:invalid { border-color: var(--danger); }
 input[type=color] { width: 48px; padding: 4px; cursor: pointer; }
@@ -167,7 +167,7 @@ article > button.only {
   position: absolute;
   top: 5px;
   right: 5px;
-  background: #151419da;
+  background: var(--surface);
   border-radius: 50%;
 }
 article > button.only .icon { width: 18px; height: 18px; }
@@ -211,7 +211,7 @@ article > button.only .icon { width: 18px; height: 18px; }
   inset: 4px 4px auto auto;
   border-radius: 30px;
   background: var(--accent);
-  color: var(--surface);
+  color: var(--on-brand);
   min-width: 26px;
   padding: 3px;
 }
@@ -222,7 +222,7 @@ dialog {
   width: min(94%, 490px);
   border: 1px solid var(--line);
   border-radius: 22px;
-  background: #1d1c21;
+  background: var(--surface);
   color: var(--ink);
   max-height: 90dvh;
   box-shadow: 0 24px 80px #0008;
@@ -251,7 +251,7 @@ dialog.busy { width: fit-content; align-items: center; padding: 24px; gap: 14px;
 }
 @media (hover: hover) {
   button:hover:not(:disabled) { background-color: var(--hover); }
-  button.primary:hover:not(:disabled) { background-color: #ff91dd; }
+  button.primary:hover:not(:disabled) { background: var(--brand); border-color: var(--on-brand); }
   button.danger:hover, article > button.only:hover { color: var(--danger); }
 }
 @media (max-width: 630px) {

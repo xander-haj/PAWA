@@ -1,3 +1,4 @@
+import { degrees } from './rotation.js'
 import { clamp, context, rad } from './pixels.js'
 import { page, selectedLayer } from './model.js'
 import { bounds } from './render.js'
@@ -59,6 +60,19 @@ function reflow(item, base, width, p) {
 
 export function gestures(e) {
   const desk = e.desk
+  const angleLabel = el('output', 'rotation')
+  angleLabel.hidden = true
+  desk.append(angleLabel)
+  function displayTurn(value) {
+    angleLabel.value = degrees(value)
+    angleLabel.hidden = false
+    return value
+  }
+  let hide
+  e.showKeyboardAngle = () => {
+    displayTurn(e.item.angle)
+    hide = setTimeout(() => { if (!fingers.size) angleLabel.hidden = true }, 1100)
+  }
   const fingers = new Map()
   let start, base, item, handle, moved, tracking, guides = {}, spans, initial, pinch
   desk.tabIndex = 0
@@ -155,6 +169,7 @@ export function gestures(e) {
     }
   }
   function rebase() {
+    angleLabel.hidden = true
     start = [...fingers.values()]
     tracking = false
     base = item && structuredClone(item)
@@ -204,7 +219,7 @@ export function gestures(e) {
     return spans
   }
   function turn(raw) {
-    if (!e.alignmentEnabled) return raw
+    if (!e.alignmentEnabled) return displayTurn(raw)
     const quarter = Math.PI/2
     const delta = a => a - raw - quarter * Math.round((a - raw) / quarter)
     const old = guides.angle
@@ -215,7 +230,7 @@ export function gestures(e) {
     const snap = held || distance <= rad(2.5)
     if (snap && !held) navigator.vibrate?.(8)
     guides.angle = distance <= rad(8) ? { line, snap } : null
-    return snap ? line : raw
+    return displayTurn(snap ? line : raw)
   }
   function move(b, shift) {
     const size = rect(), radius = half(b,item.angle), pg = board()
@@ -282,6 +297,7 @@ export function gestures(e) {
   }
 
   function reset() {
+    angleLabel.hidden = true
     pinch = null
     fingers.clear()
     e.transient = null
@@ -339,8 +355,13 @@ export function gestures(e) {
         reflow(l, e.item, layout(l.caption).width*(key === '[' ? 0.9 : 1.1), page(doc))
       }
     })
+    // Committing an edit replaces this gesture handler and its degree label.
+    if (key === 'r') e.showKeyboardAngle()
   }
   return () => {
+    e.showKeyboardAngle = null
+    clearTimeout(hide)
+    angleLabel.remove()
     desk.removeEventListener('wheel', wheel)
     for (const key of ['--zoom','--pan-x','--pan-y']) desk.style.removeProperty(key)
     fingers.clear()

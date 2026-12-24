@@ -25,7 +25,7 @@ function remember(value) {
 }
 
 // Re-read before each save so adding a color does not replace a previously saved set from another tab.
-function readSets() {
+export function readSets() {
   try {
     const sets = JSON.parse(localStorage.getItem(prefix + ':sets') || '[]')
     if (Array.isArray(sets) && sets.every(set => typeof set?.name === 'string' && set.name.trim() &&
@@ -138,3 +138,19 @@ export function textPalette(title, initial, change, typing = false) {
   paint()
   return palette
 }
+
+export function chooseSaved(current, choose) {
+  const m = modal('Saved colors')
+  m.body.append(savedColors(current, value => { choose(value); m.close() }),
+    button('Add to Set', () => { m.close(); addToSet(current.toLowerCase()) }, 'wide', 'Add'))
+}
+export function writeSets(sets) {
+  if (!Array.isArray(sets) || !sets.every(s => typeof s?.name === 'string' && s.name.trim() &&
+      Array.isArray(s.colors) && s.colors.every(isColor))) throw new UserError('Invalid color sets.')
+  localStorage.setItem(prefix + ':sets', JSON.stringify(sets))
+}
+export function clearRecent() {
+  localStorage.removeItem(prefix + ':recent')
+  recent = []
+}
+export function addColor(value, done) { addToSet(value, done) }

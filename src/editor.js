@@ -1,6 +1,6 @@
-import { action, button, busy, el, modal, note, report, row, selected } from './ui.js'
-import { dimensions, selectedLayer, validate } from './model.js'
-import { encode } from './pixels.js'
+import { action, button, busy, el, report, row, selected } from './ui.js'
+import { selectedLayer, validate } from './model.js'
+import { exportPicture } from './export.js'
 import { publish } from './storage.js'
 import { Renderer } from './render.js'
 import { dock, layers, command } from './layers.js'
@@ -58,6 +58,10 @@ export class Editor {
     cancelAnimationFrame(this.frame)
     this.observer.disconnect()
     this.cleanup?.()
+    this.renderer.clear()
+    this.past = []
+    this.future = []
+    this.assets.discardExcept([])
   }
   async write(doc) {
     const thumb = this.renderer.draw(doc, 360, true)
@@ -81,7 +85,7 @@ export class Editor {
     this.doc = doc
     this.version = (this.version || 0) + 1
     this.dirty = true
-    if (!this.saving) this.save().catch(report)
+    if (!this.saving) this.save().catch(error => report(error, 'Couldn’t save this project.'))
     this.family = null
     this.refresh()
   }
@@ -171,7 +175,7 @@ export class Editor {
           this.show(this.renderer.draw(this.transient || this.doc, this.edge))
           this.decorate?.()
         }
-      } catch (error) { report(error) }
+      } catch (error) { report(error, 'Couldn’t draw the preview.') }
     })
   }
   chrome() {
@@ -191,29 +195,10 @@ export class Editor {
     selected(snap, this.alignmentEnabled)
     const list = selected(action('Layers', () => command(this, 'Layers')), !!this.list)
     list.disabled = !this.doc.layers.length && !this.list
-    const download = action('Download', () => this.download())
+    const download = action('Download', () => exportPicture(this))
     download.disabled = !this.doc.layers.length && this.doc.background.kind === 'White'
     const finish = button(this.item ? 'Apply' : 'Finish', () => this.select(null), 'accent')
     this.header.replaceChildren(home, row(undo, redo, snap, list, download), finish)
     this.panel.replaceChildren(this.list ? layers(this) : dock(this))
-  }
-  download() {
-    const m = modal('Download')
-    const save = async jpeg => {
-      m.close()
-      const file = await busy('Preparing download…', () => {
-        const image = this.renderer.draw(this.doc, Math.max(this.doc.w, this.doc.h), jpeg, true)
-        return encode(image, jpeg ? 'image/jpeg' : 'image/png')
-      })
-      const link = el('a')
-      link.download = this.info.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') + (jpeg ? '.jpg' : '.png')
-      link.href = URL.createObjectURL(file)
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(link.href), 60000)
-    }
-    m.body.append(note(dimensions(this.doc.w, this.doc.h)),
-      button('PNG · Keep transparency', () => save(false), 'wide', 'Download'),
-      button('JPEG · White backing', () => save(true), 'wide', 'Download'))
-    m.foot.append(button('Cancel', m.close))
   }
 }

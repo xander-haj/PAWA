@@ -2,10 +2,10 @@
   <title id="title">Freestyle photo editor</title>
   <desc id="desc">A white photo with a dark mountain and a pink sun layered over a tilted pink print.</desc>
   <rect width="1024" height="1024" fill="#151419"/>
-  <rect x="191" y="198" width="568" height="555" rx="82" fill="#ff64cd" transform="rotate(-14 475 476)"/>
+  <rect x="191" y="198" width="568" height="555" rx="82" fill="#ff70d2" transform="rotate(-14 475 476)"/>
   <g transform="rotate(7 558 566)">
     <rect x="262" y="281" width="592" height="550" rx="83" fill="#fff"/>
-    <circle cx="675" cy="445" r="72" fill="#ff47bf"/>
+    <circle cx="675" cy="445" r="72" fill="#ff70d2"/>
     <path fill="#19171e" d="M322 669 469 485 616 660 688 573 794 696V730Q794 771 753 771H363Q322 771 322 730Z"/>
   </g>
 </svg>

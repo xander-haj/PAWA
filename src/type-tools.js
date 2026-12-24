@@ -1,3 +1,5 @@
+import { prefs, set } from './preferences.js'
+import { modal, selected, UserError } from './ui.js'
 import { caption, layout, renderText } from './text.js'
 import { fonts, importFont } from './media.js'
 import { clamp, rgb } from './pixels.js'
@@ -17,14 +19,46 @@ function update(item, c, original, size, doc) {
   } else item.extent = original.extent
 }
 
+function styleOf(c) {
+  const { text, wrap, ...style } = c
+  return style
+}
+function newCaption() {
+  const base = caption()
+  const source = prefs.rememberStyle && prefs.lastStyle ? prefs.lastStyle : prefs
+  for (const key of Object.keys(styleOf(base))) {
+    if (Object.hasOwn(source, key)) base[key] = source[key]
+  }
+  if (!fonts.has(base.font)) base.font = 'System Bold'
+  return base
+}
+function remember(c) {
+  if (prefs.rememberStyle) set({ lastStyle: styleOf(c) })
+}
+function saveStyle(c, done) {
+  const m = modal('Save text style')
+  const name = input('Style name', '')
+  name.maxLength = 64
+  const save = button('Save', () => {
+    const title = name.value.trim()
+    if (!title || prefs.styles.some(s => s.name === title)) throw new UserError('Choose a unique style name.')
+    set({ styles: [...prefs.styles, { name: title, style: styleOf(c) }] })
+    m.close()
+    done()
+  }, 'primary')
+  m.body.append(el('label','stack','Style name',name))
+  m.foot.append(button('Cancel',m.close),save)
+  name.focus()
+}
+
 export function textEntry(e, existing) {
   const doc = structuredClone(e.doc)
-  const c = existing ? structuredClone(existing.caption) : caption()
+  const c = existing ? structuredClone(existing.caption) : newCaption()
   const field = el('textarea', 'writing')
   field.setAttribute('aria-label', 'Caption')
-  field.setAttribute('autocapitalize', 'none')
-  field.setAttribute('autocorrect', 'on')
-  field.spellcheck = true
+  field.setAttribute('autocapitalize', prefs.capitalize ? 'sentences' : 'none')
+  field.setAttribute('autocorrect', prefs.correct ? 'on' : 'off')
+  field.spellcheck = prefs.spell
   field.maxLength = 1024
   field.value = c.text
   field.placeholder = 'Enter your text'
@@ -83,6 +117,7 @@ export function textEntry(e, existing) {
       if (existing) update(selectedLayer(doc), c, existing, null, doc)
       else insert(doc, { ...layer('Text'), caption: c })
       e.commit(doc)
+      remember(c)
     }
   })
 }
@@ -98,6 +133,33 @@ const styles = {
   Script: { font: 'Script', fill: '#5856d6' }
 }
 
+function fontControls(e, draft) {
+  const grid = el('div', 'presets')
+  const buttons = new Map()
+  function addFace(name) {
+    const face = fonts.get(name)
+    if (!face) throw new UserError('This font is unavailable. Import it again to use it.')
+    const tile = button(name, () => choose(name))
+    tile.style.font = face
+    tile.style.fontSize = '18px'
+    buttons.set(name, tile)
+    grid.append(selected(tile, name === draft.font))
+    return tile
+  }
+  function choose(name) {
+    // A file selection can finish after Cancel, Apply or a switch to another tab.
+    if (!grid.isConnected) return
+    const next = buttons.get(name) ?? addFace(name)
+    const previous = buttons.get(draft.font)
+    if (previous) selected(previous, false)
+    draft.font = name
+    selected(next, true)
+    e.preview()
+  }
+  for (const name of fonts.keys()) addFace(name)
+  return [button('Import Font from Files', () => importFont(choose), 'wide', 'Import Font'), grid]
+}
+
 export function format(e, tab) {
   const doc = structuredClone(e.doc), item = selectedLayer(doc)
   let c = structuredClone(item.caption), size
@@ -106,16 +168,7 @@ export function format(e, tab) {
   const ink = (title, key) => textPalette(title, c[key], set(key))
   function controls() {
     const nodes = [choices(typeTabs, tab, name => { tab = name; e.controls() })]
-    if (tab === 'Font') {
-      const grid = el('div', 'presets')
-      const select = font => { c.font = font; e.controls() }
-      for (const [name, face] of fonts) {
-        const b = selected(button(name, () => select(name)), c.font === name)
-        b.style.font = face.replace('100px', '18px')
-        grid.append(b)
-      }
-      nodes.push(button('Import Font from Files', () => importFont(select), 'wide', 'Import Font'), grid)
-    }
+    if (tab === 'Font') nodes.push(...fontControls(e, c))
     if (tab === 'Color') nodes.push(ink('Text Color', 'fill'))
     if (tab === 'Stroke') nodes.push(ink('Stroke Color', 'stroke'), knob('Width', 'width', 0, 12))
     if (tab === 'Shadow') nodes.push(ink('Shadow Color', 'shadow'), knob('Opacity', 'opacity', 0, 1),
@@ -137,6 +190,14 @@ export function format(e, tab) {
     }
     if (tab === 'Curve') nodes.push(knob('Curve', 'curve', -1, 1), knob('Bend', 'bend', -1, 1))
     if (tab === 'Styles') {
+      nodes.push(button('Save current style', () => saveStyle(c, () => e.controls()), 'wide', 'Add'))
+      for (const { name, style } of prefs.styles) {
+        nodes.push(button(name, () => {
+          if (!fonts.has(style.font)) throw new UserError('Import this style’s font first.')
+          c = { ...style, text: c.text, wrap: c.wrap }
+          e.preview()
+        }, 'wide','Styles'))
+      }
       const grid = el('div', 'presets')
       for (const [label, style] of Object.entries(styles)) {
         const b = button(label, () => {
@@ -154,6 +215,6 @@ export function format(e, tab) {
   e.open({
     title: 'Text', controls,
     preview() { update(item,c,e.item,size,doc); e.show(e.renderer.draw(doc, e.edge)) },
-    apply() { update(item,c,e.item,size,doc); e.commit(doc) }
+    apply() { update(item,c,e.item,size,doc); e.commit(doc); remember(c) }
   })
 }

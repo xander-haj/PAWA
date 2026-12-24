@@ -5,8 +5,10 @@ import { UserError } from './ui.js'
 let database
 export function connect() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('freestyle:' + new URL('.', location.href).pathname, 1)
+    const request = indexedDB.open('freestyle:' + new URL('.', location.href).pathname, 2)
     request.onupgradeneeded = () => {
+      request.result.createObjectStore('numbers', { keyPath: 'id' })
+      if (request.transaction.db.objectStoreNames.contains('projects')) return
       for (const name of ['projects', 'documents', 'albums', 'photos', 'stickers', 'fonts']) {
         const store = request.result.createObjectStore(name, { keyPath: 'id' })
         if (name === 'fonts') store.createIndex('title', 'title', { unique: true })
@@ -50,6 +52,7 @@ export function appendPhotos(key, batch) {
       for (const photo of batch) store('photos').add(photo)
       album.photos = batch.map(photo => photo.id).concat(album.photos)
       album.cover = batch[0].thumb
+      album.created ??= album.modified
       album.modified = Date.now()
       store('albums').put(album)
       return album
@@ -72,7 +75,8 @@ export function publish(info, snapshot) {
       const revision = id()
       const { w, h } = doc
       store('documents').put({ id: info.id, version: 1, revision, doc: { ...doc, selection: null }, blobs })
-      store('projects').put({ id: info.id, title: info.title, w, h, revision, modified: Date.now(), thumb })
+      store('projects').put({ id: info.id, title: info.title, w, h, revision,
+        created: previous?.created ?? previous?.modified ?? Date.now(), modified: Date.now(), thumb })
       return revision
     })
   })
@@ -151,4 +155,93 @@ export async function restore(info) {
     assets.put(image, key, entry.blobs.get(key))
   }
   return { doc: entry.doc, assets }
+}
+
+// A retained project keeps its assets and receives a fresh revision so old tabs cannot overwrite it.
+export function discard(info, days) {
+  if (!days) return publish(info, null)
+  return changeStatus(info, { deleted: Date.now(), expires: Date.now() + days * 86400000 })
+}
+export function recover(info) {
+  return changeStatus(info, { deleted: null, expires: null })
+}
+function changeStatus(info, changes) {
+  return transaction(['projects','documents'], 'readwrite', (store, watch) => {
+    watch(store('projects').get(info.id), current => {
+      if (!current || current.revision !== info.revision) throw new UserError('Project changed. Refresh the library.')
+      watch(store('documents').get(info.id), entry => {
+        if (!entry || entry.revision !== current.revision) throw new UserError('Missing project data.')
+        entry.revision = id()
+        store('documents').put(entry)
+        store('projects').put({ ...current, ...changes, revision: entry.revision })
+      })
+    })
+  })
+}
+export function expire() {
+  return transaction(['projects','documents'], 'readwrite', (store, watch) => {
+    watch(store('projects').getAll(), items => {
+      for (const item of items) {
+        if (!item.deleted || !item.expires || item.expires > Date.now()) continue
+        store('projects').delete(item.id)
+        store('documents').delete(item.id)
+      }
+    })
+  })
+}
+export function snapshotLibrary() {
+  const names = ['projects','documents','fonts']
+  return transaction(names, 'readonly', (store, watch) => {
+    const result = {}
+    for (const name of names) watch(store(name).getAll(), records => {
+      result[name] = records
+      return result
+    })
+  })
+}
+export function importLibrary(projects, fonts, required) {
+  return transaction(['projects','documents','fonts'], 'readwrite', (store, watch) => {
+    watch(store('fonts').getAll(), saved => {
+      for (const font of fonts) {
+        const other = saved.find(f => f.title === font.title)
+        if (!other) store('fonts').add(font)
+        else {
+          const bytes = new Uint8Array(font.bytes)
+          if (other.bytes.byteLength !== font.bytes.byteLength ||
+              !new Uint8Array(other.bytes).every((v,i) => v === bytes[i])) {
+            throw new UserError('An imported font conflicts with a saved font.')
+          }
+        }
+      }
+      for (const name of required) {
+        if (!fonts.some(f => f.title === name) && !saved.some(f => f.title === name)) {
+          throw new UserError('A required font is missing.')
+        }
+      }
+      for (const { info, entry } of projects) {
+        store('projects').add(info)
+        store('documents').add(entry)
+      }
+    })
+  })
+}
+export function removeAsset(type, item) {
+  return transaction([type,'documents'], 'readwrite', (store, watch) => {
+    if (type === 'stickers') return store(type).delete(item.id)
+    watch(store('documents').getAll(), records => {
+      if (records.some(record => record.doc.layers.some(l => l.caption?.font === item.title))) {
+        throw new UserError('This font is used by a project, possibly in Recently Deleted.')
+      }
+      store('fonts').delete(item.id)
+    })
+  })
+}
+export function reserveNumber(base) {
+  return transaction(['numbers'], 'readwrite', (store, watch) => {
+    watch(store('numbers').get(base), old => {
+      const count = (old?.count || 0) + 1
+      store('numbers').put({ id: base, count })
+      return count
+    })
+  })
 }

@@ -1,3 +1,5 @@
+import { toolStrip } from './tool-strip.js'
+import { degrees } from './rotation.js'
 import { action, button, choices, color, confirmAction, el, note, options, range, row, strip } from './ui.js'
 import { blank, insertPhotos, layer, original, selectedLayer } from './model.js'
 import { copy, rad } from './pixels.js'
@@ -120,13 +122,9 @@ export function dock(e) {
     if (l.locked) names = ['Unlock', 'Layers']
   }
   if (e.family) names = ['Back', ...families[e.family]]
-  const tools = strip(...names.map(name => {
-    const cls = ['Delete', 'Clear Canvas'].includes(name) ? 'danger' : name === 'Add Photo' ? 'accent' : ''
-    const b = button(name, () => command(e, name), 'tool ' + cls, name)
-    if (arrange.includes(name)) b.disabled = !allowed(e.doc, l, name)
-    return b
-  }))
-  return tools
+  const group = e.family || l?.locked ? null : !l ? 'Canvas' : l.caption ? 'Text' : 'Photo'
+  return toolStrip(group, names, name => command(e, name),
+    name => arrange.includes(name) && !allowed(e.doc, l, name))
 }
 
 export function command(e, name) {
@@ -171,10 +169,14 @@ function style(e, tab) {
   const set = (key, value) => { item[key] = value; refresh() }
   const slider = (label, key, min, max) => range(label, item[key], min, max, v => set(key, v))
   const ink = (name, key) => color(name, item[key], v => set(key, v))
-  const rotate = () => set('angle', turn + rad(straight))
+  const angle = el('output', '', degrees(turn))
+  const rotate = () => {
+    set('angle', turn + rad(straight))
+    angle.value = degrees(item.angle)
+  }
   function controls() {
     const content = [choices(styles, tab, value => { tab = value; e.controls() })]
-    if (tab === 'Transform') content.push(row(
+    if (tab === 'Transform') content.push(angle, row(
       button('Flip H', () => set('flipX', !item.flipX)), button('Flip V', () => set('flipY', !item.flipY)),
       button('90°', () => { turn += Math.PI/2; rotate() })),
       range('Straighten', straight, -45, 45, v => { straight = v; rotate() }, 0.1),

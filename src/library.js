@@ -1,39 +1,46 @@
-import { all, add, publish, restore, Assets } from './storage.js'
+import { appIcon } from './appearance.js'
+import { prefs, sorted, readLocal, writeLocal, projectTitle } from './preferences.js'
+import { settings } from './settings.js'
+import { all, add, discard, restore, Assets } from './storage.js'
 import { blank, dimensions, id, presets, validSize } from './model.js'
 import { albumGrid, fonts, loadFonts, thumbnail, upload } from './media.js'
 import {
-  action, button, busy, confirmAction, el, icon, input, modal, note, options, row, selected, UserError
+  action, button, busy, confirmAction, el, icon, input, modal, note, options, row, selected, report, UserError
 } from './ui.js'
 
 export function sizes(current, done) {
   const m = modal(current ? 'Resize Canvas' : 'New Project')
   const name = input('Project name', '')
-  name.placeholder = 'Untitled'
+  const fallback = projectTitle()
+  name.placeholder = fallback
+  const remembered = prefs.rememberSize && readLocal('size')
+  const initial = remembered && validSize(remembered.w) && validSize(remembered.h) ? remembered : prefs
+  const sizes = [...presets.slice(0,4), ...prefs.presets.map(p => [p.name, p.w, p.h]), ...presets.slice(4)]
   name.maxLength = 100
   if (!current) m.body.append(el('label', 'stack', 'Project name', name))
-  const width = input('Width in pixels', current?.w ?? 2048, 'number')
-  const height = input('Height in pixels', current?.h ?? 2048, 'number')
+  const width = input('Width in pixels', current?.w ?? initial.w, 'number')
+  const height = input('Height in pixels', current?.h ?? initial.h, 'number')
   const grid = el('div', 'presets')
-  const list = options('All ratios and social sizes', [['Custom', ''], ...presets.map(([label, w, h], i) =>
+  const list = options('All ratios and social sizes', [['Custom', ''], ...sizes.map(([label, w, h], i) =>
     [label + ' · ' + dimensions(w, h), i])], '', value => {
     if (value !== '') use(Number(value))
   })
   const hint = note('Enter a width and height from 1 to 4096 pixels.')
   const accept = button(current ? 'Apply' : 'Create', () => {
     m.close()
-    return done({ w: width.valueAsNumber, h: height.valueAsNumber }, name.value.trim() || 'Untitled')
+    return done({ w: width.valueAsNumber, h: height.valueAsNumber }, name.value.trim() || fallback)
   }, 'primary')
   function sync() {
     const w = width.valueAsNumber, h = height.valueAsNumber
-    const active = presets.findIndex(([, a, b]) => w === a && h === b)
+    const active = sizes.findIndex(([, a, b]) => w === a && h === b)
     list.lastChild.value = active < 0 ? '' : active
     for (const [i, b] of [...grid.children].entries()) selected(b, i === active)
     accept.disabled = !validSize(w) || !validSize(h)
     hint.hidden = !accept.disabled
   }
   function use(i) {
-    width.value = presets[i][1]
-    height.value = presets[i][2]
+    width.value = sizes[i][1]
+    height.value = sizes[i][2]
     sync()
     list.lastChild.value = i
   }
@@ -73,19 +80,19 @@ function hold(tile, remove) {
   }, true)
 }
 
-export async function home(root, launch, section = 'Projects', album = null) {
+export async function home(root, launch, section = 'Projects', album = null, resume = false) {
   const request = Symbol()
   root.libraryRequest = request
   const projects = section === 'Projects'
   const items = album ? [] : await all(projects ? 'projects' : 'albums')
   if (root.libraryRequest !== request) return
+  writeLocal('tab', section)
   const show = (tab = section, source) => home(root, launch, tab, source)
-  const appIcon = el('img')
-  appIcon.src = new URL('./app-icon.svg', import.meta.url)
-  appIcon.alt = ''
-  appIcon.width = appIcon.height = 32
-  appIcon.style.borderRadius = '7px'
-  const brand = el('div', 'brand', appIcon, 'Freestyle')
+  const mark = appIcon(el('img'))
+  mark.alt = ''
+  mark.width = mark.height = 32
+  mark.style.borderRadius = '7px'
+  const brand = el('div', 'brand', mark, 'Freestyle')
   const tabs = el('nav', 'tabs', ...['Projects', 'Collections'].map(tab =>
     selected(button(tab, () => show(tab), '', tab), tab === section)))
   const title = el('h1', '', album?.title ?? section)
@@ -102,16 +109,32 @@ export async function home(root, launch, section = 'Projects', album = null) {
         throw new UserError('A font used by this project is missing. Import it again and retry.')
       }
       await launch(info, doc, assets)
+      writeLocal('last', info.id)
     })
+  }
+  if (resume && prefs.resume) {
+    const key = readLocal('last')
+    const recent = (projects ? items : await all('projects')).find(item => item.id === key && !item.deleted)
+    if (recent) {
+      try { await open(recent); return }
+      catch (error) { await show(); report(error); return }
+    }
   }
   function create() {
     sizes(null, (size, title) => busy('Creating project…', async () => {
       root.libraryRequest = null
       const info = { id: id(), title }
       const doc = blank(size.w, size.h)
+      if (prefs.background === 'Transparent') doc.background.kind = 'Transparent'
+      if (['Custom','Black'].includes(prefs.background)) {
+        doc.background.kind = 'Color'
+        doc.background.color = prefs.background === 'Black' ? '#000000' : prefs.paper
+      }
       const assets = new Assets()
       await loadFonts()
       await launch(info, doc, assets, true)
+      writeLocal('last', info.id)
+      writeLocal('size', size)
     }))
   }
   function collection() {
@@ -119,7 +142,7 @@ export async function home(root, launch, section = 'Projects', album = null) {
     const field = input('Collection name', '')
     field.maxLength = 100
     const save = button('Create', () => busy('Creating collection…', async () => {
-      const record = { id: id(), title: field.value.trim(), photos: [], modified: Date.now() }
+      const record = { id: id(), title: field.value.trim(), photos: [], created: Date.now(), modified: Date.now() }
       await add('albums', record)
       m.close()
       await show(section, record)
@@ -130,30 +153,38 @@ export async function home(root, launch, section = 'Projects', album = null) {
     m.foot.append(button('Cancel', m.close), save)
     field.focus()
   }
+  const visible = items.filter(item => !item.deleted)
   if (album) content.append(albumGrid(album))
-  else if (!items.length) {
-    const mark = el('img')
-    mark.src = new URL('./app-icon.svg', import.meta.url)
+  else if (!visible.length) {
+    const mark = appIcon(el('img'))
     mark.alt = ''
     content.append(el('div', 'empty', mark, el('h2', '', projects ? 'Start your first project' : 'No collections yet'),
       note(projects ? 'Your editable projects will appear here.' :
         'Group photos here to reuse them in your projects.')))
   } else {
-    for (const item of items.sort((a, b) => b.modified - a.modified)) {
+    for (const item of sorted(visible)) {
       const b = button('', () => projects ? open(item) : show(section, item), 'tile')
       const image = item.thumb || item.cover
       const count = item.photos?.length
-      b.append(el('div', 'preview', image ? thumbnail(image) : icon('Collection Cover')), el('strong', '', item.title),
-        note(projects ? dimensions(item.w, item.h) : count.toLocaleString() + (count === 1 ? ' photo' : ' photos')))
+      b.append(el('div', 'preview', image ? thumbnail(image) : icon('Collection Cover')))
+      b.setAttribute('aria-label', item.title)
+      if (!projects || prefs.names) b.append(el('strong', '', item.title))
+      if (projects && prefs.dimensions) b.append(note(dimensions(item.w, item.h)))
+      if (!projects) b.append(note(count.toLocaleString() + (count === 1 ? ' photo' : ' photos')))
       const wrap = el('article', '', b)
       if (projects) {
-        b.append(note(new Date(item.modified).toLocaleString()))
-        const remove = () => confirmAction('Delete project?', 'Permanently delete “' + item.title +
-          '” and its layers? Downloaded pictures will stay on your device.', 'Delete Project', async () => {
-          await busy('Deleting project…', () => publish(item, null))
+        if (prefs.dates) b.append(note(new Date(item.modified).toLocaleString()))
+        const perform = async () => {
+          await busy('Deleting project…', () => discard(item, prefs.retention))
           await show()
-        })
-        hold(b, remove)
+        }
+        const remove = () => {
+          if (!prefs.confirm) return perform()
+          const action = prefs.retention ? 'Move to Recently Deleted for ' + prefs.retention + ' days' :
+            'Permanently delete this project and its layers'
+          confirmAction('Delete “' + item.title + '”?', action + '?', 'Delete Project', perform)
+        }
+        hold(b, () => Promise.resolve(remove()).catch(report))
         wrap.append(action('Delete ' + item.title, remove, 'Delete'))
       }
       grid.append(wrap)
@@ -163,6 +194,7 @@ export async function home(root, launch, section = 'Projects', album = null) {
   const label = album ? 'Add Photos' : projects ? 'New Project' : 'New Collection'
   const addAction = album ? () => upload(album, updated => show(section, updated)) : projects ? create : collection
   const cta = button(label, addAction, 'primary create', album ? 'Add Photo' : 'Add')
-  root.replaceChildren(el('div', 'library', el('header', 'mast', brand, tabs), content, el('footer', '', cta)))
+  root.replaceChildren(el('div', 'library', el('header', 'mast', brand, tabs, action('Settings', () => settings(() => show(section, album)))),
+    content, el('footer', '', cta)))
   root.focus()
 }

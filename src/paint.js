@@ -1,3 +1,4 @@
+import { prefs } from './preferences.js'
 import { canvas, clamp, context, copy, cover, long, morphology, read, unit } from './pixels.js'
 import { baseImage } from './render.js'
 import { filter } from './filters.js'
@@ -35,7 +36,7 @@ function pad(e, settings, mode, anchor, finish) {
     ctx.lineCap = ctx.lineJoin = 'round'
     const outline = mode() === 'Freehand'
     ctx.lineWidth = outline ? 2*scale : Math.max(1,size)
-    ctx.strokeStyle = mode() === 'Erase' ? '#ff6ed1' : settings.color
+    ctx.strokeStyle = mode() === 'Erase' ? prefs.accent : settings.color
     ctx.globalAlpha = 0.58
     ctx.stroke(pathOf(points))
     if (outline) return

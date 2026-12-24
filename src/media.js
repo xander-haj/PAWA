@@ -1,3 +1,4 @@
+import { sorted } from './preferences.js'
 import { budget, id } from './model.js'
 import { add, all, appendPhotos, get } from './storage.js'
 import { copy, encode, long } from './pixels.js'
@@ -112,7 +113,7 @@ export function pickImages(multiple, receive) {
     m.body.replaceChildren()
     m.foot.replaceChildren()
     if (!items.length) m.body.append(note('Create a collection on the Collections tab at Home.'))
-    for (const album of items.sort((a, b) => b.modified - a.modified)) {
+    for (const album of sorted(items)) {
       const b = button(album.title, () => browse(album), 'wide')
       if (album.cover) b.prepend(thumbnail(album.cover))
       m.body.append(b)
@@ -141,17 +142,38 @@ export const fonts = new Map([
   ['Editorial', 'italic bold 100px Georgia, serif'], ['Typewriter', 'bold 100px Courier, monospace'],
   ['Script', 'bold 100px "Snell Roundhand", cursive']
 ])
-async function face(record) {
+export const standardFonts = new Set(fonts.keys())
+const registered = new Map()
+// FontFace exposes no decoded memory size. Estimate only active faces from their source byte lengths.
+export function fontCacheBytes() {
+  let total = 0
+  for (const entry of registered.values()) total += entry.size
+  return total
+}
+export function clearFontCache() {
+  for (const name of registered.keys()) forgetFont(name)
+}
+export function forgetFont(name) {
+  const entry = registered.get(name)
+  if (entry) document.fonts.delete(entry.font)
+  registered.delete(name)
+  if (!standardFonts.has(name)) fonts.delete(name)
+}
+export async function face(record) {
   if (!/^[-a-f0-9]{36}$/.test(record.id)) throw new UserError('Invalid font record.')
   const family = 'local-' + record.id
   const font = await new FontFace(family, record.bytes).load()
   return () => {
+    if (registered.has(record.title)) forgetFont(record.title)
     document.fonts.add(font)
+    registered.set(record.title, { font, size:record.bytes.byteLength })
     fonts.set(record.title, '100px "' + family + '"')
   }
 }
 export async function loadFonts() {
-  for (const record of await all('fonts')) {
+  const records = await all('fonts')
+  for (const title of registered.keys()) if (!records.some(r => r.title === title)) forgetFont(title)
+  for (const record of records) {
     if (fonts.has(record.title)) continue
     try { (await face(record))() } catch { console.warn('Could not load a saved font.') }
   }
@@ -175,6 +197,6 @@ export function importFont(receive) {
     const register = await face(record).catch(() => { throw invalid })
     await add('fonts', record)
     register()
-    receive(record.title)
+    await receive(record.title)
   }))
 }

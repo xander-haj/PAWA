@@ -1,6 +1,6 @@
 // Shared by the browser and the build. Each value names a bundled SVG mask.
 export const icons = {
-  Home: 'home', Undo: 'undo', Redo: 'redo', Layers: 'layers', Download: 'export',
+  Settings: 'settings', Favorite: 'star', Home: 'home', Undo: 'undo', Redo: 'redo', Layers: 'layers', Download: 'export',
   Add: 'plus', 'Add Photo': 'photo-plus', Tools: 'sliders-horizontal', Effects: 'wand-sparkles',
   Text: 'text-format', Shape: 'square-circle', Sticker: 'smile', Draw: 'brush', Background: 'checker',
   Collage: 'layout-grid', 'Clear Canvas': 'trash-2', Back: 'chevron-left', Close: 'x',
@@ -96,6 +96,8 @@ export function range(label, value, min, max, change, step = 0.01) {
   }
   return el('label', 'knob', el('span', '', label), slider, output)
 }
+let palettePicker
+export function usePalettes(picker) { palettePicker = picker }
 export function color(label, value, change) {
   const picker = input(label, value, 'color')
   const hex = input(label + ' hex', value)
@@ -107,7 +109,11 @@ export function color(label, value, change) {
     if (/^#?[a-f\d]{6}$/i.test(hex.value)) change(picker.value = '#' + hex.value.slice(-6))
   }
   hex.onblur = () => { hex.value = picker.value }
-  return el('div', 'field', label, row(picker, hex))
+  const saved = palettePicker && action('Saved colors', () => palettePicker(picker.value, value => {
+    picker.value = hex.value = value
+    change(value)
+  }), 'Color')
+  return el('div', 'field', label, row(picker, hex, saved))
 }
 export function toggle(label, value, change) {
   const field = input(label, '', 'checkbox')
@@ -130,6 +136,12 @@ export function modal(title) {
   return { dialog, body, foot, close, head }
 }
 
+export function page(title) {
+  const m = modal(title)
+  m.dialog.classList.add('settings')
+  return m
+}
+
 export function confirmAction(title, message, label, accept) {
   const m = modal(title)
   m.body.append(message)
@@ -141,11 +153,12 @@ export function confirmAction(title, message, label, accept) {
 }
 
 export class UserError extends Error {}
-export function report(error) {
-  console.error('Freestyle', new Date().toISOString(), error?.name)
+export function report(error, fallback = 'Couldn’t complete this action.') {
+  console.error('Freestyle', new Date().toISOString(), fallback, error?.name)
   const m = modal('Freestyle')
-  const fallback = 'Couldn’t complete this action. Check storage and try again.'
-  m.body.append(error instanceof UserError ? error.message : fallback)
+  if (error instanceof UserError) m.body.append(error.message)
+  else if (error?.name === 'QuotaExceededError') m.body.append('This site has reached its storage limit.')
+  else m.body.append(fallback)
   m.foot.append(button('OK', m.close, 'primary'))
 }
 
@@ -169,7 +182,7 @@ export function pickFiles(accept, multiple, callback) {
   Object.assign(field, { type: 'file', accept, multiple })
   field.onchange = async () => {
     if (!field.files.length) return
-    try { await callback([...field.files]) } catch (error) { report(error) }
+    try { await callback([...field.files]) } catch (error) { report(error, 'Couldn’t process the selected files.') }
   }
   field.click()
 }

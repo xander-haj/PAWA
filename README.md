@@ -39,7 +39,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ### Projects and collections
 
 Open **Projects → New Project**. Choose a preset or enter whole numbers from 1 to 4096 pixels per side.
-An empty name becomes **Untitled**. **Create** saves the new project and opens its canvas.
+The default naming rule uses **Untitled** for an empty name. **Create** saves the new project and opens its canvas.
 
 Use **Add Photo → Photos or Files** to choose device images. The browser supplies their order.
 The first batch on a blank page leaves the whole image active. Tap any photo to select its layer.
@@ -51,17 +51,39 @@ At Home, open **Collections → New Collection**, enter a name, and use **Add Ph
 **Add Photo → Collections**. Select pictures in order and tap **Add**. The numbered badges show the order.
 Single-image tools take one selection. Each project keeps its own copy.
 
+### Settings
+
+Open the gear on **Projects** or **Collections**. Changes save locally. **Appearance & App Icon** offers
+color presets, a wheel, hex input, icon styles, themes, interface size and reduced animation.
+With matching on, the in-app mark and browser tab icon use your accent. Monochrome stays gray.
+**Editor Workspace** changes the area around the canvas, transparency checks and left-handed controls.
+**Customize Toolbar** previews each strip below the Canvas, Photo and Text tabs. Swipe the preview to
+see more. Star or move a tool to update it. The editor hides tools that don’t apply to the selection.
+
+Under **New Projects**, choose a starting size, background and naming rule. Save a size as a named preset.
+**Text & Typography** controls typing and new captions. Use **Styles → Save current style** in the editor
+to reuse lettering. Remembered sizes, text styles and exports take precedence over their defaults.
+Use **Color Palettes**, **Imported Fonts** and **Saved Stickers** to manage reusable assets.
+
+**Projects & Collections** controls startup, sorting, tile size, project details and deletion preferences.
+**Storage & Backup** estimates temporary cache from the size of currently loaded font files.
+Clearing it unloads the fonts and keeps the saved files. The library total excludes this memory.
+Back up active projects and their imported fonts. **Restore projects as copies** keeps existing projects.
+The backup excludes collections, the sticker library and Recently Deleted. Export settings and palettes separately.
+Use the web version for restore. iOS and web files have different formats. **Reset Preferences** clears
+custom presets and saved text styles while keeping projects and library assets.
+
 ### Editing
 
 - Drag a layer to move it. Pinch and twist with two fingers, or drag the circular rotate and resize handles.
-  Dotted guides become solid when the layer snaps. The trash handle removes the selected layer.
+  A degree readout follows the actual rotation with alignment on or off. Dotted guides become solid when the layer snaps. The trash handle removes the selected layer.
 - With the canvas focused, use the arrow keys to move, **+** and **−** to scale, **R** to rotate,
   and **[** or **]** to change text width. **Enter** edits a selected caption. **Escape** clears selection.
 - Scroll the tool strip for more controls. **Layers** lists the front layer first. Select a row, toggle
   visibility or locking, or open **More** for ordering, duplication, merge and deletion. Drag rows with a mouse
   to reorder. **Merge Down** requires two visible, unlocked layers.
 - **Text** creates a caption. Use **Edit Text** or double-tap already-selected text to change its words.
-  The keyboard requests spellcheck with manual capitalization. Drag the right-side handle to wrap words.
+  By default the app requests spellcheck with manual capitalization. Drag the right-side handle to wrap words.
   **Font** accepts a single-face TTF or OTF up to 20 MB. **Stroke**, **Shadow**, **Spacing**, **Highlight**,
   **Curve** and **Styles** change the lettering. Browser typefaces and text shaping vary by device.
 - **Crop** on a photo uses the original image. Drag the grid, adjust the edges, choose a ratio, or use
@@ -83,11 +105,14 @@ Single-image tools take one selection. Each project keeps its own copy.
 
 Committed changes autosave. **Home** waits for saving before leaving. Tap a project thumbnail to reopen it.
 Undo and redo cover up to 50 session edits within the image budget. Hold a project tile or use its trash
-button and confirm **Delete Project** to remove that project permanently. **Clear Canvas** removes all
+button. By default, confirm **Delete Project** and recover the project in **Settings → Recently Deleted**
+for up to 30 days. Changes to retention affect future deletions. **Clear Canvas** removes all
 layers, including locked ones, after confirmation.
 
 The **Download** arrow saves a flattened picture and leaves the editor open. Choose **PNG** for transparency
-or **JPEG** for a white backing. Set **Background → Transparent** first if you want clear paper. An empty
+or **JPEG** with a backing color and quality setting. Choose resolution and filename, then tap **Download**.
+Set defaults, size preview and duplicate numbering under **Settings → Export Preferences**. Patterns accept
+`{project}`, `{date}`, `{width}` and `{height}`. Set **Background → Transparent** for clear paper. An empty
 white project has Download disabled. Check the browser downloads for the resulting file.
 
 Projects, collections, custom fonts and stickers live in this browser’s IndexedDB. Sharing the site URL
@@ -100,6 +125,8 @@ the picture before leaving. The download does not contain editable layers.
 Check the hosted URL in a phone browser and a desktop browser. Create a portrait project, import two photos,
 add text, crop, undo, and return Home. Reopen and edit the text. Download a transparent PNG and a JPEG and
 check dimensions and backing. Confirm that canceling project deletion leaves the project present.
+Change the accent and check the icon. Reload and check the theme and toolbar order. Rotate a layer with
+alignment on and off. Restore a deleted sample and open a separate project copy from a backup.
 For a build failure, retain the failing Actions step and complete log, or the local working directory,
 command, Node and npm versions, exit status and full output. Remove credentials before sharing diagnostics.
 
